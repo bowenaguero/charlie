@@ -305,6 +305,15 @@ class NodeDetails:
     aliases: list[str]
     incoming: list[Link]
     outgoing: list[Link]
+    root: Path | None = None
+
+    @property
+    def display_path(self) -> str:
+        if self.file_path is None:
+            return ""
+        if self.root is not None and self.file_path.is_relative_to(self.root):
+            return str(self.file_path.relative_to(self.root))
+        return str(self.file_path)
 
 
 # Field-to-incident-type associations are metadata, not usage; following them floods impact results.
@@ -401,6 +410,7 @@ def node_details(db_path: Path, target: Target) -> NodeDetails:
             return NodeDetails(target, None, "", [], incoming, [])
 
         node = conn.execute("SELECT file_path, pack FROM nodes WHERE key = ?", (target.key,)).fetchone()
+        root_row = conn.execute("SELECT value FROM meta WHERE key = 'root'").fetchone()
         aliases = [
             r[0] for r in conn.execute("SELECT alias FROM aliases WHERE node_key = ? ORDER BY alias", (target.key,))
         ]
@@ -419,7 +429,8 @@ def node_details(db_path: Path, target: Target) -> NodeDetails:
                WHERE e.source_key = ?""",
             (target.key,),
         )
-    return NodeDetails(target, Path(node["file_path"]), node["pack"], aliases, incoming, outgoing)
+    root = Path(root_row["value"]) if root_row else None
+    return NodeDetails(target, Path(node["file_path"]), node["pack"], aliases, incoming, outgoing, root)
 
 
 def _links(conn: sqlite3.Connection, query: str, params: tuple) -> list[Link]:

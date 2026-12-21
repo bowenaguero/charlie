@@ -88,3 +88,8 @@ def test_index_a_local_folder(content_repo):
 
 def test_index_rejects_missing_folder(tmp_path):
     assert _invoke("index", str(tmp_path / "nope")).exit_code == 2
+
+
+def test_show_prints_file_relative_to_indexed_root():
+    result = _invoke("show", "Enrich Indicators")
+    assert "file:    Phishing/Playbooks/playbook-Enrich_Indicators.yml" in result.output
