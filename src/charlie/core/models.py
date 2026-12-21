@@ -13,6 +13,7 @@ class ComponentType(str, Enum):
     LAYOUT = "layout"
     LIST = "list"
     CLASSIFIER = "classifier"
+    MAPPER = "mapper"
     INCIDENT_TYPE = "incidenttype"
     INTEGRATION = "integration"
 

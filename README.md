@@ -67,11 +67,17 @@ charlie scan --target MyAutomation --output dot
 
 ## Re-index
 
-After pulling changes to your content repo manually, re-run the indexer without re-cloning.
+After pulling changes to your content repo manually, re-run the indexer without re-cloning. Run it once after upgrading charlie too, since the index format changes between versions.
 
 ```bash
 charlie reindex
 ```
+
+## How it works
+
+Charlie reads every playbook, script, integration, field, layout, incident type, classifier, mapper and list, and records each reference between them: sub-playbooks, scripts and commands a task runs, fields read in conditions, inputs and `${incident.*}` expressions, fields written by `setIncident`, lists, `executeCommand` calls in script code, layouts' fields and scripts, and more. Each reference is linked to the component it points at, whichever identifier it uses (id, name, cliName or `Brand|||command`).
+
+References to platform built-ins (such as `setIncident` or the `severity` field) are kept but flagged as built-in. References to content that isn't in the repo are kept too, so you can still search for them. Test playbooks and release notes are skipped.
 
 ## Component Types
 
@@ -84,5 +90,6 @@ charlie reindex
 | Field | `field` | Incident or indicator field (reads and writes) |
 | Layout | `layout` | Incident layout definition |
 | List | `list` | XSOAR list |
-| Classifier | `classifier` | Content classifier |
+| Classifier | `classifier` | Incoming classifier |
+| Mapper | `mapper` | Incoming or outgoing mapper |
 | Incident type | `incidenttype` | Incident type definition |

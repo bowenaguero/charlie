@@ -1,59 +1,58 @@
-import sqlite3
-
 import pytest
 from typer.testing import CliRunner
 
 from charlie.charlie import app
 from charlie.core import config as config_module
-from charlie.services.db import init_db
+from charlie.graph.builder import build_index
 
 runner = CliRunner()
 
 
 @pytest.fixture(autouse=True)
-def isolated_config(tmp_path, monkeypatch):
-    repo = tmp_path / "data" / "repo"
-    repo.mkdir(parents=True)
+def isolated_config(tmp_path, content_repo, monkeypatch):
     monkeypatch.setattr(config_module, "_CONFIG_FILE", tmp_path / "config" / "config.json")
-    monkeypatch.setattr(config_module, "_REPO_CLONE_PATH", repo)
+    monkeypatch.setattr(config_module, "_REPO_CLONE_PATH", content_repo)
     monkeypatch.setattr("charlie.charlie.UpdateChecker.notify_if_update_available", lambda self: None)
-
-    db = repo.parent / "index.db"
-    init_db(db)
-    conn = sqlite3.connect(db)
-    conn.executemany(
-        "INSERT INTO components (name, type, file_path) VALUES (?, ?, '/repo/x.yml')",
-        [("Phishing", "playbook"), ("Phishing", "incidenttype"), ("Parent", "playbook")],
-    )
-    conn.execute(
-        "INSERT INTO refs (source_id, target_name, target_type, line, match_kind, context)"
-        " VALUES (3, 'SendEmail', 'automation', 4, 'yaml_structured', 'Notify')"
-    )
-    conn.commit()
-    conn.close()
+    build_index(content_repo, content_repo.parent / "index.db")
 
 
-def test_scan_without_type_resolves_name_case_insensitively():
-    result = runner.invoke(app, ["scan", "--target", "sendemail"])
+def test_scan_resolves_cli_name_case_insensitively():
+    result = runner.invoke(app, ["scan", "--target", "EmailSubject"])
     assert result.exit_code == 0, result.output
-    assert "SendEmail" in result.output
-    assert "Parent" in result.output
+    assert "Phishing - Generic" in result.output
+    assert "Phishing Layout" in result.output
+    assert "Gmail - Incoming Mapper" in result.output
 
 
-def test_scan_ambiguous_name_asks_for_type():
-    result = runner.invoke(app, ["scan", "--target", "Phishing"])
+def test_scan_bare_command_lists_qualified_choices():
+    result = runner.invoke(app, ["scan", "--target", "send-mail"])
     assert result.exit_code == 1
-    assert "--type playbook" in result.output
-    assert "--type incidenttype" in result.output
+    assert '--target "Gmail|||send-mail" --type integration-command' in result.output
+    assert '--target "EWS v2|||send-mail" --type integration-command' in result.output
+
+
+def test_scan_integration_returns_dependents():
+    result = runner.invoke(app, ["scan", "--target", "Gmail"])
+    assert result.exit_code == 0, result.output
+    assert "uses_integration" in result.output
 
 
 def test_scan_unknown_name_suggests_alternatives():
-    result = runner.invoke(app, ["scan", "--target", "SendEmial"])
+    result = runner.invoke(app, ["scan", "--target", "ParseEmailFile"])
     assert result.exit_code == 1
     assert "Did you mean" in result.output
-    assert "SendEmail" in result.output
+    assert "ParseEmailFiles" in result.output
 
 
 def test_scan_rejects_unknown_output_format():
-    result = runner.invoke(app, ["scan", "--target", "SendEmail", "--output", "pdf"])
+    result = runner.invoke(app, ["scan", "--target", "Gmail", "--output", "pdf"])
     assert result.exit_code == 2
+
+
+def test_scan_reports_stale_index(content_repo):
+    db_path = content_repo.parent / "index.db"
+    db_path.unlink()
+    db_path.write_bytes(b"")
+    result = runner.invoke(app, ["scan", "--target", "Gmail"])
+    assert result.exit_code == 1
+    assert "charlie reindex" in result.output

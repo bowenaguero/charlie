@@ -11,10 +11,10 @@ from rich.console import Console
 
 from ..core.config import Config
 from ..core.models import ComponentType
-from ..services.db import list_components
+from ..graph.store import Target, list_targets
 from ..services.scanner import scan as scan_repo
 from ..utils.display import OutputFormat, render_result
-from .targeting import require_ripgrep
+from .targeting import require_index, require_ripgrep
 
 _console = Console()
 
@@ -33,9 +33,7 @@ def search(
     """Interactively search indexed components and scan dependencies for the selected one."""
     cfg = Config()
 
-    if not cfg.db_path.exists():
-        _console.print("[red]error:[/red] no index found. Run [bold]charlie setup[/bold] first.")
-        raise typer.Exit(1)
+    require_index(cfg.db_path, _console)
 
     if text:
         require_ripgrep(_console)
@@ -44,17 +42,14 @@ def search(
         _console.print("[red]error:[/red] search requires an interactive terminal.")
         raise typer.Exit(1)
 
-    components = list_components(cfg.db_path, component_type)
+    components = list_targets(cfg.db_path, component_type)
 
     if not components:
         type_hint = f" of type [bold]{component_type.value}[/bold]" if component_type else ""
         _console.print(f"[yellow]no indexed components found{type_hint}.[/yellow]")
         raise typer.Exit(0)
 
-    if component_type is not None:
-        choices = [Choice(value=(name, ct), name=name) for name, ct in components]
-    else:
-        choices = [Choice(value=(name, ct), name=f"{name}  ({ct.value})") for name, ct in components]
+    choices = [Choice(value=t, name=_label(t, show_type=component_type is None)) for t in components]
 
     try:
         selected = inquirer.fuzzy(
@@ -71,13 +66,16 @@ def search(
     if selected is None:
         raise typer.Exit(0)
 
-    target_name, target_type = selected
-
     if not cfg.repo_local_path.exists():
         _console.print("[red]error:[/red] no repo found. Run [bold]charlie setup[/bold] first.")
         raise typer.Exit(1)
 
-    _console.print(f"\nScanning for references to [bold]{target_name}[/bold] [dim]({target_type.value})[/dim]…")
+    _console.print(f"\nScanning for references to [bold]{selected.name}[/bold] [dim]({selected.type.value})[/dim]…")
 
-    result = scan_repo(cfg.repo_local_path, target_name, target_type, db_path=cfg.db_path, include_text=text)
+    result = scan_repo(cfg.repo_local_path, selected, db_path=cfg.db_path, include_text=text)
     render_result(result, output, _console, html_out, dot_out, open_browser)
+
+
+def _label(target: Target, show_type: bool) -> str:
+    name = target.xsoar_id if target.type == ComponentType.INTEGRATION_COMMAND else target.name
+    return f"{name}  ({target.type.value})" if show_type else name
