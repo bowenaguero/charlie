@@ -8,7 +8,8 @@ import typer
 from rich.console import Console
 
 from ..core.models import ComponentType
-from ..services.resolver import Candidate, resolve
+from ..graph.store import StaleIndexError, Target, check_schema
+from ..services.resolver import resolve
 
 log = logging.getLogger(__name__)
 
@@ -22,25 +23,29 @@ def require_ripgrep(console: Console) -> None:
         raise typer.Exit(1)
 
 
+def require_index(db_path: Path, console: Console) -> None:
+    if not db_path.exists():
+        console.print("[red]error:[/red] no index found. Run [bold]charlie setup[/bold] first.")
+        raise typer.Exit(1)
+    try:
+        check_schema(db_path)
+    except StaleIndexError as exc:
+        console.print(f"[red]error:[/red] {exc}. Run [bold]charlie reindex[/bold] to rebuild it.")
+        raise typer.Exit(1) from exc
+
+
 def resolve_target(
     target: str,
     component_type: ComponentType | None,
     db_path: Path,
     console: Console,
-) -> Candidate:
-    if not db_path.exists():
-        if component_type is None:
-            console.print(
-                "[red]error:[/red] no index found. Run [bold]charlie setup[/bold] or pass [bold]--type[/bold]."
-            )
-            raise typer.Exit(1)
-        return target, component_type
-
+) -> Target:
+    require_index(db_path, console)
     resolution = resolve(db_path, target, component_type)
     if len(resolution.matches) == 1:
-        name, ct = resolution.matches[0]
-        log.debug("resolved %r to %r (%s)", target, name, ct.value)
-        return name, ct
+        match = resolution.matches[0]
+        log.debug("resolved %r to %s", target, match.key or match.name)
+        return match
 
     if resolution.matches:
         _report_ambiguous(target, resolution.matches, console)
@@ -49,24 +54,32 @@ def resolve_target(
     raise typer.Exit(1)
 
 
-def _report_ambiguous(target: str, matches: list[Candidate], console: Console) -> None:
-    console.print(f"[yellow]'{target}' matches more than one component.[/yellow] Add [bold]--type[/bold] to pick one:")
-    for name, ct in matches:
-        console.print(f"  charlie scan --target {_quote(name)} --type {ct.value}")
+def _report_ambiguous(target: str, matches: list[Target], console: Console) -> None:
+    console.print(f"[yellow]'{target}' matches more than one component.[/yellow] Pick one:")
+    for match in matches:
+        console.print(f"  charlie scan --target {_quote(_unique_name(match, matches))} --type {match.type.value}")
+
+
+def _unique_name(match: Target, matches: list[Target]) -> str:
+    # Commands share bare names across integrations, so qualify them with their brand.
+    if match.type == ComponentType.INTEGRATION_COMMAND and match.xsoar_id:
+        return match.xsoar_id
+    same_name = [m for m in matches if m.type == match.type and m.name == match.name]
+    return match.xsoar_id if len(same_name) > 1 and match.xsoar_id else match.name
 
 
 def _report_not_found(
     target: str,
     component_type: ComponentType | None,
-    suggestions: list[Candidate],
+    suggestions: list[Target],
     console: Console,
 ) -> None:
     type_hint = f" of type [bold]{component_type.value}[/bold]" if component_type else ""
     console.print(f"[red]error:[/red] nothing named [bold]{target}[/bold]{type_hint} in the index.")
     if suggestions:
         console.print("Did you mean:")
-        for name, ct in suggestions:
-            console.print(f"  {name} [dim]({ct.value})[/dim]")
+        for suggestion in suggestions:
+            console.print(f"  {suggestion.name} [dim]({suggestion.type.value})[/dim]")
 
 
 def _quote(name: str) -> str:

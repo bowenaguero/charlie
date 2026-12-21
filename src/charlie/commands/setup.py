@@ -94,13 +94,17 @@ def _xsoar_setup(cfg: Config) -> None:
 
 
 def run_index(cfg: Config) -> None:
-    from ..services.indexer import build_index
+    from ..graph.builder import build_index
 
     with _console.status("Indexing repo…"):
         stats = build_index(cfg.repo_local_path, cfg.db_path)
     _console.print(
-        f"[green]✓[/green] Indexed [bold]{stats.files_indexed}[/bold] files, "
-        f"[bold]{stats.refs_found}[/bold] refs in [dim]{stats.duration_s:.1f}s[/dim]"
+        f"[green]✓[/green] Indexed [bold]{stats.nodes}[/bold] components from [bold]{stats.files_indexed}[/bold] files "
+        f"in [dim]{stats.duration_s:.1f}s[/dim]"
+    )
+    _console.print(
+        f"  [bold]{stats.edges}[/bold] references: {stats.resolved} linked, {stats.builtin} to platform built-ins, "
+        f"{stats.dangling} to content not in this repo"
     )
 
 

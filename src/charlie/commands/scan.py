@@ -34,10 +34,10 @@ def scan(
     if text:
         require_ripgrep(_console)
 
-    target_name, target_type = resolve_target(target, component_type, cfg.db_path, _console)
-    _console.print(f"Scanning for references to [bold]{target_name}[/bold] [dim]({target_type.value})[/dim]…")
+    resolved = resolve_target(target, component_type, cfg.db_path, _console)
+    _console.print(f"Scanning for references to [bold]{resolved.name}[/bold] [dim]({resolved.type.value})[/dim]…")
 
-    result = scan_repo(resolved_repo, target_name, target_type, db_path=cfg.db_path, include_text=text)
+    result = scan_repo(resolved_repo, resolved, db_path=cfg.db_path, include_text=text)
     render_result(result, output, _console, html_out, dot_out, open_browser)
 
 

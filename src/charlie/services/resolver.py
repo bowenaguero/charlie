@@ -5,41 +5,37 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..core.models import ComponentType
-from .db import list_known_names
-
-Candidate = tuple[str, ComponentType]
+from ..graph.store import Target, all_names, find_targets
 
 
 @dataclass
 class Resolution:
-    matches: list[Candidate] = field(default_factory=list)
-    suggestions: list[Candidate] = field(default_factory=list)
+    matches: list[Target] = field(default_factory=list)
+    suggestions: list[Target] = field(default_factory=list)
 
 
 def resolve(db_path: Path, query: str, component_type: ComponentType | None = None) -> Resolution:
-    known = list_known_names(db_path, component_type)
     query = query.strip()
+    for folded in (False, True):
+        matches = find_targets(db_path, query, component_type, folded=folded)
+        if matches:
+            return Resolution(matches=matches)
+    return Resolution(suggestions=_suggest(all_names(db_path, component_type), query))
 
-    exact = [c for c in known if c[0] == query]
-    if exact:
-        return Resolution(matches=exact)
 
+def _suggest(known: list[Target], query: str, limit: int = 5) -> list[Target]:
     folded = query.casefold()
-    insensitive = [c for c in known if c[0].casefold() == folded]
-    if insensitive:
-        return Resolution(matches=insensitive)
+    by_alias: dict[str, list[Target]] = {}
+    for target in known:
+        by_alias.setdefault(target.name.casefold(), []).append(target)
 
-    return Resolution(suggestions=_suggest(known, query))
+    substring_hits = sorted((alias for alias in by_alias if folded in alias), key=lambda alias: len(alias))
+    close_hits = difflib.get_close_matches(folded, list(by_alias), n=limit, cutoff=0.6)
 
-
-def _suggest(known: list[Candidate], query: str, limit: int = 5) -> list[Candidate]:
-    folded = query.casefold()
-    by_name: dict[str, list[Candidate]] = {}
-    for candidate in known:
-        by_name.setdefault(candidate[0].casefold(), []).append(candidate)
-
-    substring_hits = sorted((name for name in by_name if folded in name), key=lambda name: len(name))
-    close_hits: list[str] = difflib.get_close_matches(folded, list(by_name), n=limit, cutoff=0.6)
-
-    ordered = list(dict.fromkeys([*close_hits, *substring_hits]))[:limit]
-    return [c for name in ordered for c in by_name[name]][:limit]
+    suggestions: dict[str, Target] = {}
+    for alias in dict.fromkeys([*close_hits, *substring_hits]):
+        for target in by_alias[alias]:
+            suggestions.setdefault(target.key or target.name, Target(target.name, target.type, target.key))
+        if len(suggestions) >= limit:
+            break
+    return list(suggestions.values())[:limit]
