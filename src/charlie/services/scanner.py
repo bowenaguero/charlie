@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -12,6 +13,8 @@ from ..core.models import ComponentRef, ComponentType, MatchKind, MatchLocation,
 
 _yaml = YAML()
 _yaml.preserve_quotes = True
+
+log = logging.getLogger(__name__)
 
 # Directory-name → type (nested / Packs-style repos)
 _DIR_TO_TYPE: dict[str, ComponentType] = {
@@ -98,7 +101,13 @@ _VALID_REF_SOURCES: dict[ComponentType, frozenset[ComponentType]] = {
 }
 
 
-def scan(repo: Path, target: str, target_type: ComponentType, db_path: Path | None = None) -> ScanResult:
+def scan(
+    repo: Path,
+    target: str,
+    target_type: ComponentType,
+    db_path: Path | None = None,
+    include_text: bool = False,
+) -> ScanResult:
     if db_path is not None and db_path.exists():
         from ..services.db import query_refs
 
@@ -109,7 +118,10 @@ def scan(repo: Path, target: str, target_type: ComponentType, db_path: Path | No
             source_name = _source_name(file_path, yaml_data)
             result.refs.extend(_scan_playbook_yaml(file_path, yaml_data, target, target_type, source_name))
 
-    # Ripgrep sweep for unstructured refs not already captured by structured parsing.
+    if not include_text:
+        return result
+
+    # Text matches are opt-in: they are noisy and can be huge for short or common names.
     # Filter to only source types that can meaningfully reference this target type.
     valid_sources = _VALID_REF_SOURCES.get(target_type, frozenset())
     structured = {(r.location.file, r.location.line) for r in result.refs}
@@ -365,14 +377,16 @@ def _make_ref(
 def _scan_ripgrep(repo: Path, target: str) -> list[ComponentRef]:
     try:
         proc = subprocess.run(
-            ["rg", "--json", "--", target, str(repo)],
+            ["rg", "--json", "--fixed-strings", "--", target, str(repo)],
             capture_output=True,
             text=True,
             timeout=60,
         )
     except FileNotFoundError:
+        log.warning("ripgrep (rg) is not installed; skipping text search")
         return []
     except subprocess.TimeoutExpired:
+        log.warning("ripgrep timed out after 60s; text search results skipped")
         return []
 
     refs: list[ComponentRef] = []

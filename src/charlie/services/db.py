@@ -106,3 +106,21 @@ def list_components(
         else:
             rows = conn.execute("SELECT name, type FROM components ORDER BY type, name").fetchall()
     return [(row["name"], ComponentType(row["type"])) for row in rows]
+
+
+def list_known_names(
+    db_path: Path,
+    component_type: ComponentType | None = None,
+) -> list[tuple[str, ComponentType]]:
+    # Referenced names matter as much as defined ones: fields, for example, are defined by
+    # display name but referenced by cliName, and refs may point at content outside the repo.
+    query = """SELECT name, type FROM components
+               UNION
+               SELECT target_name, target_type FROM refs"""
+    params: tuple[str, ...] = ()
+    if component_type is not None:
+        query = f"SELECT name, type FROM ({query}) WHERE type = ?"  # noqa: S608
+        params = (component_type.value,)
+    with _connect(db_path) as conn:
+        rows = conn.execute(f"{query} ORDER BY type, name", params).fetchall()
+    return [(row["name"], ComponentType(row["type"])) for row in rows]

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import webbrowser
 from collections import defaultdict
+from enum import Enum
 from pathlib import Path
 
 import networkx as nx
@@ -8,6 +10,7 @@ from rich.console import Console
 from rich.tree import Tree
 
 from ..core.models import ComponentRef, ComponentType, MatchKind, ScanResult
+from .graph import build_graph
 
 _TYPE_COLORS: dict[ComponentType, str] = {
     ComponentType.PLAYBOOK: "cyan",
@@ -23,6 +26,33 @@ _NODE_FILL: dict[str, str] = {
     ComponentType.INTEGRATION_COMMAND.value: "#FFFF99",
     ComponentType.FIELD.value: "#FFB6C1",
 }
+
+
+class OutputFormat(str, Enum):
+    TREE = "tree"
+    HTML = "html"
+    DOT = "dot"
+
+
+def render_result(
+    result: ScanResult,
+    output: OutputFormat,
+    console: Console,
+    html_out: Path,
+    dot_out: Path,
+    open_browser: bool,
+) -> None:
+    match output:
+        case OutputFormat.TREE:
+            render_tree(result, console)
+        case OutputFormat.HTML:
+            render_html(build_graph(result), html_out)
+            console.print(f"[green]✓[/green] HTML graph written to [bold]{html_out}[/bold]")
+            if open_browser:
+                webbrowser.open(html_out.resolve().as_uri())
+        case OutputFormat.DOT:
+            export_dot(build_graph(result), dot_out)
+            console.print(f"[green]✓[/green] DOT file written to [bold]{dot_out}[/bold]")
 
 
 def render_tree(result: ScanResult, console: Console | None = None) -> None:
