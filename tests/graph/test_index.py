@@ -5,7 +5,15 @@ import pytest
 from charlie.core.models import ComponentType
 from charlie.graph.builder import build_index
 from charlie.graph.model import Relation
-from charlie.graph.store import StaleIndexError, Target, check_schema, dangling_edges, direct_dependents, walk
+from charlie.graph.store import (
+    StaleIndexError,
+    Target,
+    check_schema,
+    dangling_edges,
+    direct_dependents,
+    node_details,
+    walk,
+)
 
 
 def _edges(db_path, source_key):
@@ -110,7 +118,7 @@ def test_unresolved_reference_is_queryable(content_index):
 
 def test_walk_upstream_is_transitive(content_index):
     db_path, _ = content_index
-    reached = {t.key: depth for t, depth in walk(db_path, "integration-command:Gmail/url")}
+    reached = {r.target.key: r.depth for r in walk(db_path, _target("integration-command:Gmail/url"))}
     assert reached["playbook:enrich-id"] == 1
     assert reached["playbook:phishing-generic-id"] == 2
     assert reached["incidenttype:Phishing"] == 3
@@ -118,7 +126,7 @@ def test_walk_upstream_is_transitive(content_index):
 
 def test_walk_downstream(content_index):
     db_path, _ = content_index
-    reached = {t.key for t, _ in walk(db_path, "incidenttype:Phishing", upstream=False)}
+    reached = {r.target.key for r in walk(db_path, _target("incidenttype:Phishing"), upstream=False)}
     assert {"playbook:phishing-generic-id", "playbook:enrich-id", "integration:Gmail"} <= reached
 
 
@@ -135,3 +143,61 @@ def test_old_schema_is_reported_stale(tmp_path):
     conn.close()
     with pytest.raises(StaleIndexError):
         check_schema(db_path)
+
+
+def test_walk_records_the_path(content_index):
+    db_path, _ = content_index
+    reaches = {r.target.key: r for r in walk(db_path, _target("integration-command:Gmail/url"))}
+    assert reaches["playbook:phishing-generic-id"].via_key == "playbook:enrich-id"
+    assert reaches["playbook:phishing-generic-id"].relation == Relation.RUNS_PLAYBOOK
+    assert reaches["incidenttype:Phishing"].relation == Relation.DEFAULT_PLAYBOOK
+
+
+def test_walk_respects_max_depth(content_index):
+    db_path, _ = content_index
+    reaches = walk(db_path, _target("integration-command:Gmail/url"), max_depth=1)
+    assert [r.target.key for r in reaches] == ["playbook:enrich-id"]
+
+
+def test_walk_skips_field_associations_by_default(content_index):
+    db_path, _ = content_index
+    keys = {r.target.key for r in walk(db_path, _target("incidenttype:Phishing"))}
+    assert "field:incident_emailsubject" not in keys
+    keys = {r.target.key for r in walk(db_path, _target("incidenttype:Phishing"), skip=frozenset())}
+    assert "field:incident_emailsubject" in keys
+
+
+def test_walk_from_unresolved_reference(content_index):
+    db_path, _ = content_index
+    start = Target("Builtin|||setIncident", ComponentType.INTEGRATION_COMMAND)
+    keys = [r.target.key for r in walk(db_path, start)]
+    assert keys[0] == "playbook:phishing-generic-id"
+    assert "incidenttype:Phishing" in keys
+
+
+def test_node_details(content_index):
+    db_path, _ = content_index
+    details = node_details(db_path, _target("playbook:enrich-id"))
+    assert details.aliases == ["Enrich Indicators", "enrich-id"]
+    assert [(link.relation, link.other.key) for link in details.incoming] == [
+        (Relation.RUNS_PLAYBOOK, "playbook:phishing-generic-id")
+    ]
+    assert [(link.relation, link.other.key) for link in details.outgoing] == [
+        (Relation.RUNS_COMMAND, "integration-command:Gmail/url")
+    ]
+
+
+def test_node_details_shows_unresolved_outgoing(content_index):
+    db_path, _ = content_index
+    outgoing = node_details(db_path, _target("playbook:phishing-generic-id")).outgoing
+    builtin = [link.other.name for link in outgoing if link.builtin]
+    assert "Builtin|||setIncident" in builtin
+
+
+def test_classifiers_only_reached_from_the_incident_type_itself(content_index):
+    db_path, _ = content_index
+    from_type = {r.target.key for r in walk(db_path, _target("incidenttype:Phishing"))}
+    assert {"classifier:Gmail - Classifier", "mapper:Gmail-mapper"} <= from_type
+    from_playbook = {r.target.key for r in walk(db_path, _target("playbook:phishing-generic-id"))}
+    assert "incidenttype:Phishing" in from_playbook
+    assert "classifier:Gmail - Classifier" not in from_playbook

@@ -21,6 +21,9 @@ class Config:
 
     @property
     def repo_local_path(self) -> Path:
+        local = self.load().get("local_path")
+        if self.get_content_source() == "local" and local:
+            return Path(local)
         return _REPO_CLONE_PATH
 
     @property
@@ -52,4 +55,10 @@ class Config:
     def set_content_source(self, source: str) -> None:
         data = self.load()
         data["content_source"] = source
+        self.save(data)
+
+    def set_local_path(self, path: Path) -> None:
+        data = self.load()
+        data["content_source"] = "local"
+        data["local_path"] = str(path)
         self.save(data)
