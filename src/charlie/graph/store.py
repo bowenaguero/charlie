@@ -281,24 +281,158 @@ def direct_dependents(db_path: Path, target: Target) -> list[Dependent]:
     ]
 
 
-def walk(db_path: Path, key: str, upstream: bool = True, max_depth: int = 25) -> list[tuple[Target, int]]:
+@dataclass(frozen=True)
+class Reach:
+    target: Target
+    depth: int
+    via_key: str | None
+    relation: Relation
+
+
+@dataclass(frozen=True)
+class Link:
+    relation: Relation
+    other: Target
+    location: str
+    builtin: bool
+
+
+@dataclass(frozen=True)
+class NodeDetails:
+    target: Target
+    file_path: Path | None
+    pack: str
+    aliases: list[str]
+    incoming: list[Link]
+    outgoing: list[Link]
+
+
+# Field-to-incident-type associations are metadata, not usage; following them floods impact results.
+WEAK_RELATIONS = frozenset({Relation.ASSOCIATED_WITH})
+# Classifiers and mappers point at an incident type by name; they are affected when the type itself changes,
+# not when something behind its playbook or layout does.
+DIRECT_ONLY_RELATIONS = frozenset({Relation.CLASSIFIES_TO, Relation.MAPS_TYPE})
+_IN_CHUNK = 500
+
+
+def walk(
+    db_path: Path,
+    start: Target,
+    upstream: bool = True,
+    max_depth: int = 10,
+    skip: frozenset[Relation] = WEAK_RELATIONS,
+) -> list[Reach]:
     near, far = ("target_key", "source_key") if upstream else ("source_key", "target_key")
+    found: dict[str, tuple[int, str | None, Relation]] = {}
     with connect(db_path) as conn:
-        rows = conn.execute(
-            f"""WITH RECURSIVE reach(key, depth) AS (
-                    SELECT {far}, 1 FROM edges WHERE {near} = ? AND {far} IS NOT NULL
-                    UNION
-                    SELECT e.{far}, r.depth + 1 FROM edges e JOIN reach r ON e.{near} = r.key
-                    WHERE r.depth < ? AND e.{far} IS NOT NULL
-                )
-                SELECT n.key, n.type, n.xsoar_id, n.name, MIN(r.depth) AS depth
-                FROM reach r JOIN nodes n ON n.key = r.key
-                WHERE n.key != ?
-                GROUP BY n.key
-                ORDER BY depth, n.type, n.name""",  # noqa: S608
-            (key, max_depth, key),
-        ).fetchall()
-    return [(Target(r["name"], ComponentType(r["type"]), r["key"], r["xsoar_id"]), r["depth"]) for r in rows]
+        frontier = _first_hop(conn, start, upstream, far, near)
+        depth = 1
+        while frontier and depth <= max_depth:
+            next_frontier: list[str] = []
+            for via, reached, relation in frontier:
+                rel = Relation(relation)
+                if reached == start.key or reached in found or rel in skip:
+                    continue
+                if depth > 1 and rel in DIRECT_ONLY_RELATIONS:
+                    continue
+                found[reached] = (depth, via, rel)
+                next_frontier.append(reached)
+            depth += 1
+            frontier = _hop(conn, next_frontier, near, far) if depth <= max_depth else []
+        targets = _targets_by_key(conn, list(found))
+    reaches = [Reach(targets[k], d, via, rel) for k, (d, via, rel) in found.items() if k in targets]
+    return sorted(reaches, key=lambda r: (r.depth, r.target.type.value, r.target.name.casefold()))
+
+
+def _first_hop(conn: sqlite3.Connection, start: Target, upstream: bool, far: str, near: str) -> list[tuple]:
+    if start.key is not None:
+        return _hop(conn, [start.key], near, far)
+    if not upstream:
+        return []
+    rows = conn.execute(
+        """SELECT NULL, source_key, relation FROM edges
+           WHERE target_key IS NULL AND target_ref = ? AND target_type = ?
+           ORDER BY source_key""",
+        (start.name, start.type.value),
+    ).fetchall()
+    return [tuple(r) for r in rows]
+
+
+def _hop(conn: sqlite3.Connection, keys: list[str], near: str, far: str) -> list[tuple]:
+    rows: list[tuple] = []
+    for i in range(0, len(keys), _IN_CHUNK):
+        chunk = keys[i : i + _IN_CHUNK]
+        placeholders = ",".join("?" * len(chunk))
+        rows.extend(
+            tuple(r)
+            for r in conn.execute(
+                f"""SELECT {near}, {far}, relation FROM edges
+                    WHERE {near} IN ({placeholders}) AND {far} IS NOT NULL
+                    ORDER BY {near}, {far}, relation""",  # noqa: S608
+                chunk,
+            ).fetchall()
+        )
+    return rows
+
+
+def _targets_by_key(conn: sqlite3.Connection, keys: list[str]) -> dict[str, Target]:
+    targets: dict[str, Target] = {}
+    for i in range(0, len(keys), _IN_CHUNK):
+        chunk = keys[i : i + _IN_CHUNK]
+        placeholders = ",".join("?" * len(chunk))
+        for r in conn.execute(
+            f"SELECT key, type, xsoar_id, name FROM nodes WHERE key IN ({placeholders})",  # noqa: S608
+            chunk,
+        ):
+            targets[r["key"]] = Target(r["name"], ComponentType(r["type"]), r["key"], r["xsoar_id"])
+    return targets
+
+
+def node_details(db_path: Path, target: Target) -> NodeDetails:
+    with connect(db_path) as conn:
+        if target.key is None:
+            incoming = _links(
+                conn,
+                """SELECT e.relation, n.key, n.type, n.xsoar_id, n.name, e.location, e.builtin
+                   FROM edges e JOIN nodes n ON n.key = e.source_key
+                   WHERE e.target_key IS NULL AND e.target_ref = ? AND e.target_type = ?""",
+                (target.name, target.type.value),
+            )
+            return NodeDetails(target, None, "", [], incoming, [])
+
+        node = conn.execute("SELECT file_path, pack FROM nodes WHERE key = ?", (target.key,)).fetchone()
+        aliases = [
+            r[0] for r in conn.execute("SELECT alias FROM aliases WHERE node_key = ? ORDER BY alias", (target.key,))
+        ]
+        incoming = _links(
+            conn,
+            """SELECT e.relation, n.key, n.type, n.xsoar_id, n.name, e.location, e.builtin
+               FROM edges e JOIN nodes n ON n.key = e.source_key
+               WHERE e.target_key = ?""",
+            (target.key,),
+        )
+        outgoing = _links(
+            conn,
+            """SELECT e.relation, n.key, COALESCE(n.type, e.target_type) AS type, COALESCE(n.xsoar_id, '') AS xsoar_id,
+                      COALESCE(n.name, e.target_ref) AS name, e.location, e.builtin
+               FROM edges e LEFT JOIN nodes n ON n.key = e.target_key
+               WHERE e.source_key = ?""",
+            (target.key,),
+        )
+    return NodeDetails(target, Path(node["file_path"]), node["pack"], aliases, incoming, outgoing)
+
+
+def _links(conn: sqlite3.Connection, query: str, params: tuple) -> list[Link]:
+    links = [
+        Link(
+            relation=Relation(r["relation"]),
+            other=Target(r["name"], ComponentType(r["type"]), r["key"], r["xsoar_id"]),
+            location=r["location"],
+            builtin=bool(r["builtin"]),
+        )
+        for r in conn.execute(query, params)
+    ]
+    return sorted(links, key=lambda link: (link.relation.value, link.other.type.value, link.other.name.casefold()))
 
 
 def dangling_edges(db_path: Path) -> list[sqlite3.Row]:

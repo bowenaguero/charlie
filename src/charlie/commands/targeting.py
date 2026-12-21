@@ -39,6 +39,7 @@ def resolve_target(
     component_type: ComponentType | None,
     db_path: Path,
     console: Console,
+    command: str = "scan",
 ) -> Target:
     require_index(db_path, console)
     resolution = resolve(db_path, target, component_type)
@@ -48,16 +49,18 @@ def resolve_target(
         return match
 
     if resolution.matches:
-        _report_ambiguous(target, resolution.matches, console)
+        _report_ambiguous(target, resolution.matches, console, command)
     else:
         _report_not_found(target, component_type, resolution.suggestions, console)
     raise typer.Exit(1)
 
 
-def _report_ambiguous(target: str, matches: list[Target], console: Console) -> None:
+def _report_ambiguous(target: str, matches: list[Target], console: Console, command: str) -> None:
     console.print(f"[yellow]'{target}' matches more than one component.[/yellow] Pick one:")
+    name_flag = "--target " if command == "scan" else ""
     for match in matches:
-        console.print(f"  charlie scan --target {_quote(_unique_name(match, matches))} --type {match.type.value}")
+        name = _quote(_unique_name(match, matches))
+        console.print(f"  charlie {command} {name_flag}{name} --type {match.type.value}", markup=False, highlight=False)
 
 
 def _unique_name(match: Target, matches: list[Target]) -> str:

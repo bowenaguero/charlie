@@ -25,7 +25,13 @@ uv tool install git+https://github.com/bowenaguero/charlie
 
 ## Setup
 
-Clones your content repo (or downloads from a live XSOAR instance), indexes all references into a local SQLite database, and saves the config.
+If you already have the content on disk, point Charlie at it:
+
+```bash
+charlie index ~/src/content        # a content repo, a Packs/ folder, or a demisto-sdk download
+```
+
+Or let Charlie fetch it. `setup` clones your content repo (or downloads custom content from a live XSOAR instance) and indexes it:
 
 ```bash
 charlie setup
@@ -33,36 +39,35 @@ charlie setup
 
 ## Usage
 
-Names are matched case-insensitively. `--type` is only needed when a name exists as more than one type (for example a playbook and an incident type both called `Phishing`); Charlie tells you when that happens. If nothing matches, it suggests close names.
+Ask a question about any component by name. Names are matched case-insensitively against ids, display names and cliNames. `--type` is only needed when a name exists as more than one type, and Charlie tells you when that happens. If nothing matches, it suggests close names.
 
 ```bash
-# Find everything that references a component
+# What breaks if I change this? Everything that depends on it, through any number of hops
+charlie impact "Gmail|||send-mail"
+charlie impact emailsubject --depth 2
+
+# What does this rely on?
+charlie uses "Phishing - Generic v3"
+
+# One component: where it lives, what uses it and what it uses
+charlie show "Email Subject"
+
+# Any of the above as JSON, for scripts and CI
+charlie impact SetIncidentSeverity --json
+```
+
+`impact` starts with a one-line summary (how many playbooks, scripts and so on, and which incident types end up affected), then prints the chain as a tree so you can see how each component is reached.
+
+### Reference-level detail
+
+`scan` lists every direct reference with its file location, and can export a graph:
+
+```bash
 charlie scan --target MyAutomation
-
-# Disambiguate a name used by several component types
-charlie scan --target Phishing --type playbook
-
-# Integration commands: brand-qualified or bare
-charlie scan --target "Gmail|||send-mail"
-charlie scan --target send-mail --type integration-command
-
-# Fields: use the cliName that playbooks reference
-charlie scan --target emailsubject
-
-# Pick a component interactively
-charlie search
-
-# Also include raw text matches (needs ripgrep; can be noisy)
-charlie scan --target MyAutomation --text
-
-# Override the repo path (skips managed clone)
-charlie scan --target MyAutomation --repo /path/to/repo
-
-# Export as an HTML graph (opens in browser automatically)
-charlie scan --target MyAutomation --output html
-
-# Export as a DOT file
-charlie scan --target MyAutomation --output dot
+charlie scan --target MyAutomation --text           # also raw text matches (needs ripgrep; noisy)
+charlie scan --target MyAutomation --output html    # interactive graph in the browser
+charlie scan --target MyAutomation --output dot     # DOT file for Graphviz
+charlie search                                      # pick a component interactively, then scan it
 ```
 
 ## Re-index

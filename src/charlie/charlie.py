@@ -6,6 +6,8 @@ import typer
 from rich.console import Console
 
 from . import __version__
+from .commands.explore import impact, show, uses
+from .commands.index import index
 from .commands.reindex import reindex
 from .commands.scan import scan
 from .commands.search import search
@@ -41,7 +43,11 @@ def _main(
     UpdateChecker(Config(), _console).notify_if_update_available()
 
 
-app.command()(setup)
-app.command()(scan)
+app.command()(impact)
+app.command()(uses)
+app.command()(show)
 app.command()(search)
+app.command()(scan)
+app.command()(index)
+app.command()(setup)
 app.command()(reindex)

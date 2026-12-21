@@ -35,7 +35,7 @@ def setup() -> None:
         _xsoar_setup(cfg)
 
     _console.print(f"\n[green]✓[/green] Config saved to [bold]{cfg.path}[/bold]")
-    _console.print("\nRun [bold]charlie scan --target <name>[/bold] or [bold]charlie search[/bold]")
+    _console.print("\nTry [bold]charlie impact <name>[/bold] or [bold]charlie show <name>[/bold]")
 
 
 def _git_setup(cfg: Config) -> None:

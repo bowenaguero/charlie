@@ -64,3 +64,15 @@ def test_set_content_source_preserves_other_keys(cfg):
     cfg.set_content_source("xsoar")
     assert cfg.get_repo_url() == "https://github.com/example/content"
     assert cfg.get_content_source() == "xsoar"
+
+
+def test_local_path_overrides_managed_clone(cfg, tmp_path):
+    cfg.set_local_path(tmp_path / "content")
+    assert cfg.repo_local_path == tmp_path / "content"
+    assert cfg.get_content_source() == "local"
+
+
+def test_switching_back_to_git_uses_managed_clone(cfg, tmp_path):
+    cfg.set_local_path(tmp_path / "content")
+    cfg.set_content_source("git")
+    assert cfg.repo_local_path != tmp_path / "content"
