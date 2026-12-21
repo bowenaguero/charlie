@@ -412,7 +412,7 @@ def test_ripgrep_hit_from_invalid_source_is_excluded(tmp_path):
     (tmp_path / "list-agent-mail-rule-analyst.json").write_text(
         '{"id": "agent-mail-rule-analyst", "name": "agent-mail-rule-analyst"}'
     )
-    result = scan(tmp_path, "agent-mail-rule-analyst", ComponentType.LIST)
+    result = scan(tmp_path, "agent-mail-rule-analyst", ComponentType.LIST, include_text=True)
     # Only valid source for LIST is PLAYBOOK/AUTOMATION; hits from list files must be dropped.
     assert all(r.source_type != ComponentType.LIST for r in result.refs)
 
@@ -420,5 +420,19 @@ def test_ripgrep_hit_from_invalid_source_is_excluded(tmp_path):
 def test_ripgrep_hit_from_valid_source_is_included(tmp_path):
     # An incidenttype file references a layout by name — a valid relationship.
     (tmp_path / "incidenttype-Alert.json").write_text('{"layout": "My Layout", "name": "Alert"}')
-    result = scan(tmp_path, "My Layout", ComponentType.LAYOUT)
+    result = scan(tmp_path, "My Layout", ComponentType.LAYOUT, include_text=True)
     assert any(r.source_type == ComponentType.INCIDENT_TYPE for r in result.refs)
+
+
+def test_text_search_is_off_by_default(tmp_path):
+    (tmp_path / "incidenttype-Alert.json").write_text('{"layout": "My Layout", "name": "Alert"}')
+    result = scan(tmp_path, "My Layout", ComponentType.LAYOUT)
+    assert result.refs == []
+
+
+def test_text_search_treats_target_as_literal(tmp_path):
+    # "|||" as a regex is an alternation with empty branches and would match every line.
+    (tmp_path / "Playbooks").mkdir()
+    (tmp_path / "Playbooks" / "playbook-A.yml").write_text("name: A\nunrelated: line\nscript: Gmail|||send-mail\n")
+    result = scan(tmp_path, "Gmail|||send-mail", ComponentType.INTEGRATION_COMMAND, include_text=True)
+    assert [r.location.line for r in result.refs] == [3]
