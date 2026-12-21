@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.6](https://github.com/bowenaguero/charlie/compare/charlie-v0.1.5...charlie-v0.1.6) (2026-12-21)
+
+
+### Features
+
+* add impact, uses, show and index commands ([#17](https://github.com/bowenaguero/charlie/issues/17)) ([2890208](https://github.com/bowenaguero/charlie/commit/28902082c635773bcb0aa7144ac9cd9574607473))
+* rebuild the index as a resolved dependency graph ([#16](https://github.com/bowenaguero/charlie/issues/16)) ([d1f758f](https://github.com/bowenaguero/charlie/commit/d1f758f511281b2e27cfa182e7ca054b5c420000))
+
+
+### Bug Fixes
+
+* make scan resolve names and stop text-search noise ([#14](https://github.com/bowenaguero/charlie/issues/14)) ([0648f71](https://github.com/bowenaguero/charlie/commit/0648f713aa598f01763180cb16c34ec208d22095))
+
+
+### Documentation
+
+* add VHS recordings of the CLI to the README ([#18](https://github.com/bowenaguero/charlie/issues/18)) ([2f4048a](https://github.com/bowenaguero/charlie/commit/2f4048a4158d92eff863b6a7e13d1a884fdac4f1))
+
 ## [0.1.5](https://github.com/bowenaguero/charlie/compare/charlie-v0.1.4...charlie-v0.1.5) (2026-04-16)
 
 
