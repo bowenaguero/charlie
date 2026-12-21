@@ -31,6 +31,8 @@ If you already have the content on disk, point Charlie at it:
 charlie index ~/src/content        # a content repo, a Packs/ folder, or a demisto-sdk download
 ```
 
+![charlie index](docs/images/index.gif)
+
 Or let Charlie fetch it. `setup` clones your content repo (or downloads custom content from a live XSOAR instance) and indexes it:
 
 ```bash
@@ -58,6 +60,20 @@ charlie impact SetIncidentSeverity --json
 
 `impact` starts with a one-line summary (how many playbooks, scripts and so on, and which incident types end up affected), then prints the chain as a tree so you can see how each component is reached.
 
+![charlie impact](docs/images/impact.gif)
+
+`uses` walks the other way, from a component down to everything it relies on:
+
+![charlie uses](docs/images/uses.gif)
+
+`show` gives one component's details and its direct links in both directions:
+
+![charlie show](docs/images/show.gif)
+
+When a name is ambiguous Charlie prints the exact command for each match, and when nothing matches it suggests close names:
+
+![name lookup](docs/images/names.gif)
+
 ### Reference-level detail
 
 `scan` lists every direct reference with its file location, and can export a graph:
@@ -69,6 +85,8 @@ charlie scan --target MyAutomation --output html    # interactive graph in the b
 charlie scan --target MyAutomation --output dot     # DOT file for Graphviz
 charlie search                                      # pick a component interactively, then scan it
 ```
+
+![charlie scan](docs/images/scan.gif)
 
 ## Re-index
 
@@ -83,6 +101,16 @@ charlie reindex
 Charlie reads every playbook, script, integration, field, layout, incident type, classifier, mapper and list, and records each reference between them: sub-playbooks, scripts and commands a task runs, fields read in conditions, inputs and `${incident.*}` expressions, fields written by `setIncident`, lists, `executeCommand` calls in script code, layouts' fields and scripts, and more. Each reference is linked to the component it points at, whichever identifier it uses (id, name, cliName or `Brand|||command`).
 
 References to platform built-ins (such as `setIncident` or the `severity` field) are kept but flagged as built-in. References to content that isn't in the repo are kept too, so you can still search for them. Test playbooks and release notes are skipped.
+
+## Recording the demos
+
+The GIFs above are recorded with [VHS](https://github.com/charmbracelet/vhs) from the tapes in `docs/tapes/`, against a sparse checkout of six packs from [demisto/content](https://github.com/demisto/content):
+
+```bash
+git clone --depth 1 --filter=blob:none --sparse https://github.com/demisto/content.git demo/content
+git -C demo/content sparse-checkout set Packs/Phishing Packs/Gmail Packs/CommonPlaybooks Packs/CommonScripts Packs/CommonTypes Packs/Base
+make demos    # needs vhs, ttyd and ffmpeg on PATH
+```
 
 ## Component Types
 

@@ -107,7 +107,7 @@ def render_details(console: Console, details: NodeDetails) -> None:
     else:
         console.print(f"  id:      {escape(target.xsoar_id)}")
         console.print(f"  pack:    {escape(details.pack or '-')}")
-        console.print(f"  file:    {escape(str(details.file_path))}")
+        console.print(f"  file:    {escape(details.display_path)}")
         other_aliases = [a for a in details.aliases if a not in (target.name, target.xsoar_id)]
         if other_aliases:
             console.print(f"  aliases: {escape(', '.join(other_aliases))}")
