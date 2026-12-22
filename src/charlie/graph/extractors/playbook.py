@@ -58,6 +58,8 @@ BUILTIN_COMMANDS = frozenset({
     "extractIndicators",
     "createMLModel",
     "getMLModel",
+    "deleteMLModel",
+    "drawCanvas",
     "evaluateMLModel",
     "scheduleEntry",
     "stopScheduleEntry",

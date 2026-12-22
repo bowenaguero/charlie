@@ -1,9 +1,9 @@
+Set Height 460
 Source docs/tapes/settings.tape
 Output docs/images/uses.gif
-Set Height 900
 
 Hide
-Type "cd demo && charlie index content/Packs > /dev/null && clear" Enter
+Type "cd demo && charlie index content > /dev/null && clear" Enter
 Sleep 4s
 Show
 

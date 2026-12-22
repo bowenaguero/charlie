@@ -89,8 +89,12 @@ def _pick(message: str, targets: list[Target]) -> Target:
     from InquirerPy import inquirer
     from InquirerPy.base.control import Choice
 
-    choices = [Choice(value=t, name=f"{display_name(t)}  ({type_name(t.type)})") for t in targets]
-    return inquirer.fuzzy(message=message, choices=choices, max_height="50%", instruction="(type to filter)").execute()
+    # Positions rather than targets, because InquirerPy turns dataclass values into dicts.
+    choices = [Choice(value=i, name=f"{display_name(t)}  ({type_name(t.type)})") for i, t in enumerate(targets)]
+    picked = inquirer.fuzzy(
+        message=message, choices=choices, max_height="50%", instruction="(type to filter)"
+    ).execute()
+    return targets[picked]
 
 
 def _fail_ambiguous(name: str, matches: list[Target], command: str) -> NoReturn:

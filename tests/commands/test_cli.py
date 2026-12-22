@@ -88,7 +88,7 @@ def test_piped_output_keeps_each_component_on_one_line():
 
 def test_generic_command_is_one_line():
     result = _invoke("uses", "Phishing - Generic")
-    assert "send-mail (command, from any of 2 integrations)" in result.stdout
+    assert "send-mail (from any of 2 integrations)" in result.stdout
 
 
 def test_show_locations():
