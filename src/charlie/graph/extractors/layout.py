@@ -7,6 +7,7 @@ from ...core.models import ComponentType
 from ..loader import ContentFile
 from ..model import Edge, Extraction, Relation, make_node
 from .common import is_builtin_field, text
+from .playbook import BUILTIN_BRAND
 
 
 def extract(source: ContentFile) -> Extraction:
@@ -17,10 +18,13 @@ def extract(source: ContentFile) -> Extraction:
         if key == "fieldId":
             edges.setdefault((key, value), _field_edge(node.key, value, location))
         elif key == "scriptId":
-            edges.setdefault(
-                (key, value), Edge(node.key, Relation.RUNS_SCRIPT, (ComponentType.AUTOMATION,), value, location)
-            )
+            edges.setdefault((key, value), _script_edge(node.key, value, location))
     return Extraction(nodes=[node], edges=list(edges.values()))
+
+
+def _script_edge(source_key: str, script_id: str, location: str) -> Edge:
+    builtin = script_id.startswith(f"{BUILTIN_BRAND}|||")
+    return Edge(source_key, Relation.RUNS_SCRIPT, (ComponentType.AUTOMATION,), script_id, location, builtin=builtin)
 
 
 def _field_edge(source_key: str, field_id: str, location: str) -> Edge:

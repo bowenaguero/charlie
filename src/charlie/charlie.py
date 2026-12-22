@@ -6,6 +6,8 @@ import typer
 from rich.console import Console
 
 from . import __version__
+from .commands.check import check
+from .commands.diff import diff
 from .commands.explore import impact, show, uses
 from .commands.index import index
 from .commands.reindex import reindex
@@ -46,6 +48,8 @@ def _main(
 app.command()(impact)
 app.command()(uses)
 app.command()(show)
+app.command()(diff)
+app.command()(check)
 app.command()(search)
 app.command()(scan)
 app.command()(index)
