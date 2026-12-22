@@ -139,7 +139,7 @@ charlie status           # how far behind the remote you are, among other things
 
 ![charlie status](docs/images/status.gif)
 
-Charlie never pulls on its own. If it cloned the repo for you, it asks the remote once a day whether there are new commits and tells you when there are. In a folder you manage yourself, only `charlie status` contacts the remote, and it does not fetch or change anything there.
+Charlie never pulls on its own. When you do ask for the latest content, the clone Charlie made is reset to match the remote, so keep your own edits in a separate folder. A folder you manage yourself is only ever pulled, never reset. If it cloned the repo for you, it asks the remote once a day whether there are new commits and tells you when there are. In a folder you manage yourself, only `charlie status` contacts the remote, and it does not fetch or change anything there.
 
 ## How it works
 
