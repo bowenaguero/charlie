@@ -1,6 +1,6 @@
 [project]
 name = "charlie"
-version = "0.1.6"
+version = "0.2.0"
 description = "Map XSOAR dependencies at the CLI"
 authors = [{ name = "Bowen Aguero", email = "bowenaguero@proton.me" }]
 readme = "README.md"
