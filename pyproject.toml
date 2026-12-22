@@ -65,11 +65,15 @@ path = "README.md"
 
 # PyPI has no access to the repo's files, so relative images and links would be broken there.
 [[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
-pattern = '!\[(.*?)\]\(/?((?:docs/)?images/.*?)\)'
+pattern = '!\[(.*?)\]\((docs/images/.*?)\)'
 replacement = '![\1](https://raw.githubusercontent.com/bowenaguero/charlie/main/\2)'
 
 [[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
-pattern = '\]\((docs/.*?\.md)\)'
+pattern = '(src|srcset)="(docs/images/.*?)"'
+replacement = '\1="https://raw.githubusercontent.com/bowenaguero/charlie/main/\2"'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((docs/.*?\.md|CONTRIBUTING\.md|LICENSE)\)'
 replacement = '](https://github.com/bowenaguero/charlie/blob/main/\1)'
 
 [tool.ty.environment]

@@ -116,6 +116,16 @@ git push origin name-of-your-bugfix-or-feature
 
 10. Submit a pull request through the GitHub website.
 
+# Recording the demos
+
+The GIFs in the README are recorded with [VHS](https://github.com/charmbracelet/vhs) from the tapes in `docs/tapes/`, against a sparse checkout of six packs from [demisto/content](https://github.com/demisto/content):
+
+```bash
+git clone --depth 1 --filter=blob:none --sparse https://github.com/demisto/content.git demo/content
+git -C demo/content sparse-checkout set Packs/Phishing Packs/Gmail Packs/CommonPlaybooks Packs/CommonScripts Packs/CommonTypes Packs/Base
+make demos    # needs vhs, ttyd and ffmpeg on PATH
+```
+
 # Pull Request Guidelines
 
 Before you submit a pull request, check that it meets these guidelines:

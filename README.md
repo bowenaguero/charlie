@@ -1,165 +1,248 @@
-# charlie
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
+    <img src="docs/images/banner-light.png" alt="Charlie: see what depends on what in your Cortex XSOAR content" width="100%">
+  </picture>
+</h1>
 
-See what depends on what in your Cortex XSOAR content.
+You are about to rename a field. Which playbooks read it? Which layouts show it? Charlie reads your whole content repo, connects the references, and answers in your terminal.
 
-![Charlie](/images/charlie.webp)
+![charlie impact lists everything that depends on the Email Subject field](docs/images/impact.gif)
 
-Charlie answers three questions about a Cortex XSOAR content repo from your terminal: what breaks if I change this, what does this rely on, and what is broken or unused?
+**[Get started](#get-started)** · **[Ask a question](#ask-a-question)** · **[Keep content fresh](#keep-content-fresh)** · **[Scripts and CI](#scripts-and-ci)** · **[AI coding agents](#ai-coding-agents)** · **[Reference](#reference)**
 
-![charlie impact](docs/images/impact.gif)
+## Get started
 
-## Install
-
-You need Python 3.10 or newer. The package is called `charlie-xsoar`, and the command is `charlie`:
-
-```bash
-pip install charlie-xsoar       # or: uv tool install charlie-xsoar, or pipx install charlie-xsoar
-charlie --install-completion    # optional: complete commands and component names with Tab
-```
-
-If you installed Charlie from GitHub before it was on PyPI, remove that copy first with `uv tool uninstall charlie`. Your setup and index are kept.
-
-## Set up
-
-Point Charlie at content you already have. A content repo, a `Packs/` folder and a `demisto-sdk` download all work:
+You need Python 3.10 or newer.
 
 ```bash
-charlie index ~/src/content
+pip install charlie-xsoar           # or: uv tool install charlie-xsoar
+charlie index ~/src/content         # a content repo, a Packs/ folder or a demisto-sdk download
+charlie impact "Email Subject"      # what breaks if I change this?
 ```
 
-![charlie index](docs/images/index.gif)
-
-Or let Charlie fetch it. Run `charlie setup` to be asked, or name the source:
+No local copy of your content? `charlie setup` fetches it for you:
 
 ```bash
-charlie setup https://github.com/acme/content.git   # clones it
-charlie setup xsoar                                 # downloads custom content from a live server
+charlie setup https://github.com/acme/content.git   # clone a repo
+charlie setup xsoar                                 # download custom content from a live server
 ```
 
-Downloading from a server needs [demisto-sdk](https://github.com/demisto/demisto-sdk) and the `DEMISTO_BASE_URL` and `DEMISTO_API_KEY` environment variables, plus `XSIAM_AUTH_ID` on XSOAR 8. Add `--insecure` if the server has a self-signed certificate; Charlie remembers it for later downloads.
+<details>
+<summary><b>Downloading from a live XSOAR server</b></summary>
+<br>
 
-`charlie status` shows what is indexed, where it came from and whether it is up to date.
+Install [demisto-sdk](https://github.com/demisto/demisto-sdk) and set these environment variables:
 
-## Use
-
-| Question | Command |
+| Variable | Value |
 |---|---|
-| What breaks if I change this? | `charlie impact NAME` |
-| What does this rely on? | `charlie uses NAME` |
-| Where is this, and what is linked to it? | `charlie show NAME` |
-| What does my branch affect? | `charlie diff origin/main` |
-| What is broken or unused? | `charlie check` |
-| What is it called again? | `charlie search WORDS` |
-| Which packs does this pack need? | `charlie pack NAME` |
+| `DEMISTO_BASE_URL` | Your server's URL |
+| `DEMISTO_API_KEY` | An API key |
+| `XSIAM_AUTH_ID` | The key's ID, on XSOAR 8 only |
 
-### Ask about a component
+If the server has a self-signed certificate, add `--insecure`. Charlie remembers it for later downloads.
+
+</details>
+
+<details>
+<summary><b>Tab completion for commands and component names</b></summary>
+<br>
+
+```bash
+charlie --install-completion
+```
+
+</details>
+
+<details>
+<summary><b>Upgrading a copy you installed from GitHub</b></summary>
+<br>
+
+The package is now called `charlie-xsoar`, so remove the old copy first. Your setup and index are kept.
+
+```bash
+uv tool uninstall charlie
+uv tool install charlie-xsoar
+```
+
+</details>
+
+## Ask a question
+
+| You want to know | Run |
+|---|---|
+| [What breaks if I change this?](#what-breaks-if-i-change-this) | `charlie impact NAME` |
+| [What does this rely on?](#what-does-this-rely-on) | `charlie uses NAME` |
+| [Where is this, and what links to it?](#where-is-this-and-what-links-to-it) | `charlie show NAME` |
+| [What does my branch affect?](#what-does-my-branch-affect) | `charlie diff origin/main` |
+| [What is broken or unused?](#what-is-broken-or-unused) | `charlie check` |
+| [What was it called again?](#what-was-it-called-again) | `charlie search WORDS` |
+| [Which packs does this pack need?](#which-packs-does-this-pack-need) | `charlie pack NAME` |
+
+`NAME` can be an id, a display name or a cliName, in any case. If you leave it out, mistype it, or it matches several components, Charlie lets you pick.
+
+<details>
+<summary><b>Watch: picking a component</b></summary>
+<br>
+
+![Picking a component from a list after typing part of its name](docs/images/names.gif)
+
+`--type` narrows a name down without asking, for example `--type script`. A command that several integrations share is written `Brand|||command`.
+
+</details>
+
+### What breaks if I change this?
 
 ```bash
 charlie impact emailsubject             # everything that depends on it, through any number of hops
 charlie impact emailsubject --depth 1   # only what refers to it directly
+```
+
+You get a summary first, then how each component is reached, as in the recording at the top.
+
+### What does this rely on?
+
+```bash
 charlie uses "Phishing - Generic v3"
+```
+
+The same view in the other direction: from a component down to everything it needs.
+
+<details>
+<summary><b>Watch: charlie uses</b></summary>
+<br>
+
+![charlie uses lists everything a playbook needs](docs/images/uses.gif)
+
+</details>
+
+### Where is this, and what links to it?
+
+```bash
+charlie show "Email Subject"
 charlie show "Email Subject" --locations   # with the task or key where each reference is
 ```
 
-`impact` and `uses` start with a summary, then show how each component is reached. `uses` reads the other way, from a component down to everything it needs:
+Its id, pack and file, and the direct links in both directions.
 
-![charlie uses](docs/images/uses.gif)
+<details>
+<summary><b>Watch: charlie show</b></summary>
+<br>
 
-`show` lists the direct links in both directions:
+![charlie show lists the direct links of a field](docs/images/show.gif)
 
-![charlie show](docs/images/show.gif)
+</details>
 
-Names can be an id, a display name or a cliName, in any case. A command that several integrations share is written `Brand|||command`. If you leave the name out, mistype it, or it matches more than one component, Charlie lets you pick:
+### What does my branch affect?
 
-![picking a component](docs/images/names.gif)
+```bash
+charlie diff main                                        # your working tree against main
+charlie diff origin/main HEAD                            # two revisions, compared like a pull request
+charlie diff origin/main --output markdown > impact.md   # a table to paste into a PR
+```
 
-`--type` narrows a name down without asking, for example `--type script`.
+Charlie maps each changed file to the component it defines, then reports everything that depends on it. A script's `.py` file counts as the script.
 
-### Look around
+![charlie diff lists what a branch changed and what depends on it](docs/images/diff.gif)
+
+### What is broken or unused?
+
+```bash
+charlie check                     # the whole repo
+charlie check --pack Phishing     # one pack; repeat it for more
+```
+
+- **Missing:** references to content that is neither in the repo nor built into the platform, and who uses each one.
+- **Unreferenced:** playbooks, scripts and lists that nothing in the repo calls. They can still run by hand or from a job, so treat them as leads.
+
+<details>
+<summary><b>Watch: charlie check</b></summary>
+<br>
+
+![charlie check lists missing and unreferenced content](docs/images/check.gif)
+
+</details>
+
+### What was it called again?
 
 ```bash
 charlie search email --type field
 charlie search "original email" --pack Phishing
+```
+
+<details>
+<summary><b>Watch: charlie search</b></summary>
+<br>
+
+![charlie search finds components by part of their name](docs/images/search.gif)
+
+</details>
+
+### Which packs does this pack need?
+
+```bash
 charlie pack Phishing
 ```
 
-![charlie search](docs/images/search.gif)
+Which packs it needs, which packs need it, and the components behind each link.
 
-![charlie pack](docs/images/pack.gif)
+<details>
+<summary><b>Watch: charlie pack</b></summary>
+<br>
 
-### Use it in scripts
+![charlie pack lists the packs a pack needs and the packs that need it](docs/images/pack.gif)
 
-In a terminal, long results are shortened, and `--full` shows everything. When you pipe or redirect the output, it is always complete, has no colors and keeps one component per line, so `grep` works. `search` prints tab-separated name, type and pack. Errors go to stderr. `impact`, `uses`, `show`, `check` and `diff` take `--json`.
+</details>
 
-### Review a change
+## Keep content fresh
 
-`diff` reads what changed in git, maps each file to the component it defines (a script's `.py` counts as the script), and reports everything that depends on each one. With one revision it compares against your working tree; with two it compares them the way a pull request does.
-
-```bash
-charlie diff main                       # your working tree against main
-charlie diff origin/main HEAD           # two revisions, from their merge base
-charlie diff origin/main --output markdown > impact.md   # a table to paste into a PR
-```
-
-![charlie diff](docs/images/diff.gif)
-
-### Find broken references
-
-`check` lists references to content that is neither in the repo nor a platform built-in, grouped by what is missing and who uses it. It also lists playbooks, scripts and lists that nothing in the repo calls. Those can still run by hand or from a job, so treat them as leads.
+When files change on disk, Charlie re-indexes before it answers. It never pulls from the remote unless you ask:
 
 ```bash
-charlie check                     # the whole repo
-charlie check --pack Phishing     # only components in one pack (repeatable)
-charlie check --strict            # exit 1 when anything is missing, for CI
-charlie check --json
+charlie status           # what is indexed, and how far behind the remote it is
+charlie index --pull     # get the latest content, then index it
+charlie index            # rebuild the index now
 ```
 
-![charlie check](docs/images/check.gif)
+![charlie status shows a clone behind its remote, then up to date after a pull](docs/images/status.gif)
+
+How Charlie treats your files depends on who made the copy:
+
+| | A clone Charlie made | A folder you manage |
+|---|---|---|
+| **Checks the remote** | Once a day, and in `charlie status` | Only in `charlie status` |
+| **`index --pull`** | Resets it to match the remote, so don't edit files there | Runs an ordinary `git pull` |
+
+## Scripts and CI
+
+Pipe or redirect any command and you get the complete result, without colors and with one component per line. Errors go to stderr.
+
+```bash
+charlie impact emailsubject | grep playbook
+charlie check --strict                       # exit 1 when anything is missing
+charlie impact emailsubject --json
+```
+
+- `impact`, `uses`, `show`, `search`, `check` and `diff` take `--json`.
+- `search` prints name, type and pack, separated by tabs.
+- In a terminal, long results are shortened. `--full` shows everything.
 
 ## AI coding agents
 
-Charlie works with Claude Code, Codex, Cursor and other coding agents. Install the skill in your content repo and the agent will check dependencies before it changes something:
+Give Claude Code, Codex, Cursor and other agents a skill that has them check dependencies before they change something. Run this in your content repo:
 
 ```bash
-cd ~/src/content
-charlie skill             # or: charlie skill --agents, for agents other than Claude Code
+charlie skill             # Claude Code
+charlie skill --agents    # other agents
 ```
 
 [docs/agents.md](docs/agents.md) covers the JSON format, error codes and the `--root` option.
 
-## Re-index
+## Reference
 
-Charlie notices when content files have changed and re-indexes before answering, so you rarely need to do this yourself. To force it, or to fetch the latest content first:
-
-```bash
-charlie index            # rebuild now
-charlie index --pull     # git pull, or download from XSOAR again, then rebuild
-charlie status           # how far behind the remote you are, among other things
-```
-
-![charlie status](docs/images/status.gif)
-
-Charlie never pulls on its own. When you do ask for the latest content, the clone Charlie made is reset to match the remote, so keep your own edits in a separate folder. A folder you manage yourself is only ever pulled, never reset. If it cloned the repo for you, it asks the remote once a day whether there are new commits and tells you when there are. In a folder you manage yourself, only `charlie status` contacts the remote, and it does not fetch or change anything there.
-
-## How it works
-
-Charlie reads every component in the [table below](#component-types) and records each reference between them: sub-playbooks, scripts and commands a task runs, fields read in conditions, inputs and `${incident.*}` expressions, fields written by `setIncident`, lists, `executeCommand` calls in script code, fields and scripts in layouts, scripts behind widgets, playbooks started by jobs, and more. Each reference is linked to the component it points at, whichever identifier it uses (id, name, cliName or `Brand|||command`).
-
-References to platform built-ins (such as `setIncident` or the `severity` field) are kept but flagged as built-in. References to content that isn't in the repo are kept too, so you can still search for them. Test playbooks and release notes are skipped. Files that are not valid YAML or JSON are skipped too, and `index` and `status` name them.
-
-An integration's default mapper and classifier only matter when it fetches incidents, so `impact` stops there: changing a field does not count as affecting every playbook that sends mail through an integration whose mapper fills that field.
-
-## Recording the demos
-
-The GIFs above are recorded with [VHS](https://github.com/charmbracelet/vhs) from the tapes in `docs/tapes/`, against a sparse checkout of six packs from [demisto/content](https://github.com/demisto/content):
-
-```bash
-git clone --depth 1 --filter=blob:none --sparse https://github.com/demisto/content.git demo/content
-git -C demo/content sparse-checkout set Packs/Phishing Packs/Gmail Packs/CommonPlaybooks Packs/CommonScripts Packs/CommonTypes Packs/Base
-make demos    # needs vhs, ttyd and ffmpeg on PATH
-```
-
-## Component types
+<details>
+<summary><b>Component types</b></summary>
+<br>
 
 `--type` takes the first column, in singular or plural. JSON output uses the second.
 
@@ -182,4 +265,34 @@ make demos    # needs vhs, ttyd and ffmpeg on PATH
 | `dashboard`, `widget`, `report` | same | Dashboards, widgets and reports, with their scripts and queries |
 | `trigger`, `layout-rule` | `trigger`, `layoutrule` | XSIAM playbook triggers and layout rules |
 
-Not read yet: correlation, parsing and modeling rules, wizards, and playbook or script names built at run time.
+</details>
+
+<details>
+<summary><b>What counts as a reference</b></summary>
+<br>
+
+- **Playbooks:** sub-playbooks, the scripts and commands each task runs, fields and lists in conditions, inputs and `${incident.*}` expressions, and fields written by `setIncident`.
+- **Scripts:** `executeCommand` calls in the code.
+- **Layouts, dashboards, widgets and reports:** the fields and scripts they show or run.
+- **Everything else:** mapped fields, playbooks started by jobs and triggers, and more.
+
+Each reference is linked to its component by whichever identifier it uses: id, name, cliName or `Brand|||command`. References to platform built-ins, such as `setIncident` or the `severity` field, are kept and marked as built-in. References to content outside the repo are kept too, so you can still look them up.
+
+`impact` stops at an integration's default mapper and classifier, because they only matter when it fetches incidents. Changing a field doesn't count as affecting every playbook that sends mail through that integration.
+
+</details>
+
+<details>
+<summary><b>What Charlie doesn't read</b></summary>
+<br>
+
+- Correlation, parsing and modeling rules, and wizards.
+- Playbook and script names that are built at run time.
+- Test playbooks and release notes.
+- Files that aren't valid YAML or JSON. `index` and `status` name them.
+
+</details>
+
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) covers setting up the project, running the tests and re-recording the demos. Charlie is released under the [MIT license](LICENSE).
