@@ -52,4 +52,4 @@ Failures exit with status 1 and print `{"error": {"code", "message", "hint", "ca
 
 Charlie reads static content. It cannot see names built at runtime (`executeCommand(variable)`), content that exists only on the XSOAR server, or test playbooks, which it skips on purpose. "Nothing depends on this" means nothing in the repo does. Say so before deleting something.
 
-If `charlie` is not installed, ask the user to run `uv tool install git+https://github.com/bowenaguero/charlie`.
+If `charlie` is not installed, ask the user to run `pip install charlie-xsoar`.

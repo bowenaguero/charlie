@@ -25,6 +25,27 @@ jobs:
       - name: Run checks
         run: make check
 
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up the environment
+        uses: ./.github/actions/setup-python-env
+
+      - name: Build
+        run: uv build
+
+      - name: Check the PyPI description
+        run: uvx twine check --strict dist/*
+
+      - name: Install with pip and run
+        run: |
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install dist/*.whl
+          /tmp/clean/bin/charlie --version
+
   # Mac disks usually ignore case in file names, which Linux ones do not.
   tests-macos:
     runs-on: macos-latest

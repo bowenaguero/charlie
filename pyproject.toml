@@ -1,10 +1,12 @@
 [project]
-name = "charlie"
+name = "charlie-xsoar"
 version = "0.2.0"
-description = "Map XSOAR dependencies at the CLI"
+description = "See what depends on what in your Cortex XSOAR content"
 authors = [{ name = "Bowen Aguero", email = "bowenaguero@proton.me" }]
-readme = "README.md"
-keywords = ['python']
+keywords = ["xsoar", "cortex-xsoar", "demisto", "playbooks", "soar", "cli"]
+license = "MIT"
+license-files = ["LICENSE"]
+dynamic = ["readme"]
 requires-python = ">=3.10,<4.0"
 dependencies = [
     "typer>=0.12.0",
@@ -22,16 +24,17 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Environment :: Console",
+    "Topic :: Security",
 ]
 
 [project.scripts]
 charlie = "charlie.charlie:app"
 
 [project.urls]
-Homepage = "https://bowenaguero.github.io/charlie/"
 Repository = "https://github.com/bowenaguero/charlie"
-Documentation = "https://bowenaguero.github.io/charlie/"
+Changelog = "https://github.com/bowenaguero/charlie/blob/main/CHANGELOG.md"
+Issues = "https://github.com/bowenaguero/charlie/issues"
 
 [dependency-groups]
 dev = [
@@ -45,11 +48,29 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-fancy-pypi-readme"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/charlie"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "tests"]
+
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+# PyPI has no access to the repo's files, so relative images and links would be broken there.
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '!\[(.*?)\]\(/?((?:docs/)?images/.*?)\)'
+replacement = '![\1](https://raw.githubusercontent.com/bowenaguero/charlie/main/\2)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((docs/.*?\.md)\)'
+replacement = '](https://github.com/bowenaguero/charlie/blob/main/\1)'
 
 [tool.ty.environment]
 python = "./.venv"

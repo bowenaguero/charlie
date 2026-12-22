@@ -8,7 +8,7 @@ import pytest
 from rich.console import Console
 
 from charlie.core.config import Config
-from charlie.services.updater import _CACHE_KEY, _CACHE_TTL_SECONDS, UpdateChecker
+from charlie.services.updater import _CACHE_KEY, _CACHE_TTL_SECONDS, UpdateChecker, upgrade_command
 
 
 @pytest.fixture()
@@ -125,7 +125,7 @@ def test_notify_prints_when_update_available(cfg):
         checker.notify_if_update_available()
     output = buf.getvalue()
     assert "9.9.9" in output
-    assert "uv tool upgrade charlie" in output
+    assert "--upgrade charlie-xsoar" in output
 
 
 def test_notify_silent_when_on_latest(cfg):
@@ -142,3 +142,18 @@ def test_notify_silent_when_on_latest(cfg):
 def test_notify_silent_on_network_error(checker):
     with patch.object(UpdateChecker, "_get_latest_version", side_effect=OSError("timeout")):
         checker.notify_if_update_available()  # must not raise
+
+
+@pytest.mark.parametrize(
+    ("marker", "expected"),
+    [
+        ("uv-receipt.toml", "uv tool upgrade charlie-xsoar"),
+        ("pipx_metadata.json", "pipx upgrade charlie-xsoar"),
+        (None, "pip install --upgrade charlie-xsoar"),
+    ],
+)
+def test_upgrade_command_matches_how_charlie_was_installed(tmp_path, monkeypatch, marker, expected):
+    if marker:
+        (tmp_path / marker).touch()
+    monkeypatch.setattr("sys.prefix", str(tmp_path))
+    assert upgrade_command() == expected
