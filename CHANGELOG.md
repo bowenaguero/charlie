@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0](https://github.com/bowenaguero/charlie/compare/charlie-v0.1.6...charlie-v0.2.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* scan, --text and the HTML and DOT exports are removed; use impact and show --locations. XSOAR downloads verify TLS, so self-signed servers need `charlie setup xsoar --insecure` once. Run `charlie index` once after upgrading.
+
+### Features
+
+* add check and diff commands ([#19](https://github.com/bowenaguero/charlie/issues/19)) ([081db6f](https://github.com/bowenaguero/charlie/commit/081db6f49e9630ca66a2ae62904813286f6f5194))
+* make charlie usable by AI coding agents ([#21](https://github.com/bowenaguero/charlie/issues/21)) ([0e98258](https://github.com/bowenaguero/charlie/commit/0e98258c0e649143dee2aacdc9ecf925b3817e9a))
+* redesign the CLI for first run and daily use, and fix inflated impact ([#22](https://github.com/bowenaguero/charlie/issues/22)) ([2057108](https://github.com/bowenaguero/charlie/commit/2057108a82ec29893d45ead804914f09bcec8074))
+
 ## [0.1.6](https://github.com/bowenaguero/charlie/compare/charlie-v0.1.5...charlie-v0.1.6) (2026-12-21)
 
 
