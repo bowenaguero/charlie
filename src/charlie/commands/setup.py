@@ -1,138 +1,86 @@
 from __future__ import annotations
 
-import logging
-import os
-import shutil
-import subprocess
 from pathlib import Path
+from typing import Annotated
 
 import typer
-from rich.console import Console
+from rich.markup import escape
 
 from ..core.config import Config
+from ..services.content import ContentError, use_folder, use_git, use_xsoar
+from ..utils.console import fail, is_interactive, out
+from .index import print_stats
 
-_console = Console()
-log = logging.getLogger(__name__)
+_URL_PREFIXES = ("http://", "https://", "ssh://", "git@", "git://", "file://")
 
 
-def setup() -> None:
-    """Configure charlie and sync the content repo (run this first)."""
+def setup(
+    source: Annotated[
+        str | None,
+        typer.Argument(help="A folder, a git URL, or the word xsoar. Leave it out to be asked.", show_default=False),
+    ] = None,
+    insecure: Annotated[
+        bool, typer.Option("--insecure", help="Skip TLS verification when downloading from XSOAR (self-signed)")
+    ] = False,
+) -> None:
+    """Choose where your content comes from, fetch it and index it.
+
+    Examples: charlie setup ~/src/content, charlie setup https://github.com/acme/content.git, charlie setup xsoar
+    """
     cfg = Config()
-
-    _console.print("[bold cyan]charlie setup[/bold cyan]")
-    _console.print("─" * 50)
-
-    source = typer.prompt("Content source [git/xsoar]", default="git").strip().lower()
-    if source not in ("git", "xsoar"):
-        _console.print("[red]error:[/red] choose 'git' or 'xsoar'")
-        raise typer.Exit(1)
-
-    cfg.set_content_source(source)
-
-    if source == "git":
-        _git_setup(cfg)
-    else:
-        _xsoar_setup(cfg)
-
-    _console.print(f"\n[green]✓[/green] Config saved to [bold]{cfg.path}[/bold]")
-    _console.print("\nTry [bold]charlie impact <name>[/bold] or [bold]charlie show <name>[/bold]")
-
-
-def _git_setup(cfg: Config) -> None:
-    current_url = cfg.get_repo_url()
-
-    if current_url:
-        _console.print(f"Current repo: [dim]{current_url}[/dim]")
-    else:
-        _console.print("[dim]No repo configured yet.[/dim]")
-
-    _console.print()
-
-    url = typer.prompt(
-        "Git URL of XSOAR content repo",
-        default=current_url or "",
-    ).strip()
-
-    if not url:
-        _console.print("[red]error:[/red] URL cannot be empty")
-        raise typer.Exit(1)
-
-    local_path = cfg.repo_local_path
-    url_changed = current_url is not None and url != current_url
-
-    if url_changed and local_path.exists():
-        _console.print("[yellow]URL changed — removing existing clone…[/yellow]")
-        shutil.rmtree(local_path)
-
-    cfg.set_repo_url(url)
-
-    if local_path.exists():
-        _git_pull(local_path)
-    else:
-        _git_clone(url, local_path)
-
-    run_index(cfg)
-
-
-def _xsoar_setup(cfg: Config) -> None:
-    from ..services.xsoar_downloader import _REQUIRED_ENV, download_xsoar_content
-
-    for var in _REQUIRED_ENV:
-        if not os.environ.get(var):
-            _console.print(f"[red]error:[/red] env var [bold]{var}[/bold] is not set")
-            raise typer.Exit(1)
-
-    log.debug("content_root: %s", cfg.repo_local_path)
-    with _console.status("Downloading content from XSOAR instance…"):
-        try:
-            download_xsoar_content(cfg.repo_local_path)
-        except RuntimeError as e:
-            _console.print(f"[red]error:[/red] {e}")
-            raise typer.Exit(1) from e
-
-    run_index(cfg)
-
-
-def run_index(cfg: Config) -> None:
-    from ..graph.builder import EmptyContentError, build_index
-
+    if source is None:
+        source = _ask(cfg)
+    source = source.strip()
     try:
-        with _console.status("Indexing repo…"):
-            stats = build_index(cfg.repo_local_path, cfg.db_path)
-    except EmptyContentError as exc:
-        _console.print(f"[red]error:[/red] no XSOAR content found in {exc}")
-        raise typer.Exit(1) from exc
-    _console.print(
-        f"[green]✓[/green] Indexed [bold]{stats.nodes}[/bold] components from [bold]{stats.files_indexed}[/bold] files "
-        f"in [dim]{stats.duration_s:.1f}s[/dim]"
-    )
-    _console.print(
-        f"  [bold]{stats.edges}[/bold] references: {stats.resolved} linked, {stats.builtin} to platform built-ins, "
-        f"{stats.dangling} to content not in this repo"
-    )
+        if source == "xsoar":
+            stats = use_xsoar(cfg, insecure)
+        elif source.startswith(_URL_PREFIXES):
+            stats = use_git(cfg, source)
+        elif Path(source).expanduser().is_dir():
+            stats = use_folder(cfg, Path(source).expanduser().resolve())
+        else:
+            fail(
+                f"'{escape(source)}' is not a folder or a git URL.",
+                "Give a folder, a URL such as https://github.com/acme/content.git, or the word xsoar.",
+            )
+    except ContentError as exc:
+        fail(f"{escape(str(exc))}.", "Your previous setup, if any, still works.")
+    print_stats(stats)
+    print_next_steps()
 
 
-def _git_clone(url: str, dest: Path) -> None:
-    with _console.status(f"Cloning [bold]{url}[/bold]…"):
-        result = subprocess.run(
-            ["git", "clone", url, str(dest)],
-            capture_output=True,
-            text=True,
-        )
-    if result.returncode != 0:
-        _console.print(f"[red]error:[/red] git clone failed:\n{result.stderr.strip()}")
-        raise typer.Exit(1)
-    _console.print(f"[green]✓[/green] Cloned to [bold]{dest}[/bold]")
+def print_next_steps() -> None:
+    out.print("\nNext:")
+    for command, purpose in (
+        ("charlie search email", "find a component"),
+        ("charlie impact NAME", "see what depends on it"),
+        ("charlie uses NAME", "see what it relies on"),
+    ):
+        out.print(f"  [cyan]{command:<22}[/cyan] {purpose}")
 
 
-def _git_pull(local_path: Path) -> None:
-    with _console.status("Pulling latest changes…"):
-        result = subprocess.run(
-            ["git", "-C", str(local_path), "pull"],
-            capture_output=True,
-            text=True,
-        )
-    if result.returncode != 0:
-        _console.print(f"[red]error:[/red] git pull failed:\n{result.stderr.strip()}")
-        raise typer.Exit(1)
-    _console.print(f"[green]✓[/green] Repo updated ({result.stdout.strip()})")
+def _ask(cfg: Config) -> str:
+    if not is_interactive():
+        fail("setup needs a source.", "Give a folder, a git URL, or the word xsoar: charlie setup ~/src/content")
+    from InquirerPy import inquirer
+    from InquirerPy.base.control import Choice
+
+    kind = inquirer.select(
+        message="Where is your XSOAR content?",
+        choices=[
+            Choice("folder", "In a folder on this computer"),
+            Choice("git", "In a git repo that Charlie should clone"),
+            Choice("xsoar", "On a live XSOAR server (needs demisto-sdk)"),
+        ],
+    ).execute()
+    if kind == "folder":
+        return inquirer.filepath(
+            message="Folder:", default=f"{Path.cwd()}/", only_directories=True, validate=_is_folder
+        ).execute()
+    if kind == "git":
+        return inquirer.text(message="Git URL:", default=cfg.get_repo_url() or "", validate=bool).execute()
+    return "xsoar"
+
+
+def _is_folder(value: str) -> bool:
+    return Path(value).expanduser().is_dir()

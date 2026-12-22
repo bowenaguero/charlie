@@ -52,7 +52,7 @@ def test_uses_lists_dependencies():
 def test_ambiguous_name_suggests_the_same_command():
     result = _invoke("impact", "send-mail")
     assert result.exit_code == 1
-    assert 'charlie impact "Gmail|||send-mail" --type integration-command' in result.output
+    assert "charlie impact 'Gmail|||send-mail' --type command" in result.output
 
 
 def test_show_component():

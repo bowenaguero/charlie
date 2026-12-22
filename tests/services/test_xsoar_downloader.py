@@ -52,11 +52,9 @@ def test_successful_download(env_vars, tmp_path):
         download_xsoar_content(content_root)
 
     assert expected_pack_dir.exists()
-    mock_run.assert_called_once_with(
-        ["demisto-sdk", "download", "--all-custom-content", "--insecure", "--output", str(expected_pack_dir)],
-        capture_output=True,
-        text=True,
-    )
+    command = mock_run.call_args.args[0]
+    assert command[:3] == ["demisto-sdk", "download", "--all-custom-content"]
+    assert "--insecure" not in command
 
 
 def test_pack_dir_cleared_before_download(env_vars, tmp_path):
@@ -105,3 +103,26 @@ def test_partial_failure_does_not_raise(env_vars, tmp_path):
         patch("subprocess.run", return_value=mock_result),
     ):
         download_xsoar_content(content_root)  # should not raise
+
+
+def test_tls_verification_is_only_skipped_on_request(env_vars, tmp_path):
+    with (
+        patch("shutil.which", return_value="/usr/local/bin/demisto-sdk"),
+        patch("subprocess.run", return_value=MagicMock(returncode=0)) as mock_run,
+    ):
+        download_xsoar_content(tmp_path / "content", insecure=True)
+    assert "--insecure" in mock_run.call_args.args[0]
+
+
+def test_failed_download_keeps_the_previous_content(env_vars, tmp_path):
+    kept = tmp_path / "content" / _PACK_SUBDIR / "playbook-A.yml"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("id: A")
+    failure = MagicMock(returncode=1, stdout="", stderr="SSL: CERTIFICATE_VERIFY_FAILED")
+    with (
+        patch("shutil.which", return_value="/usr/local/bin/demisto-sdk"),
+        patch("subprocess.run", return_value=failure),
+        pytest.raises(RuntimeError, match="setup xsoar --insecure"),
+    ):
+        download_xsoar_content(tmp_path / "content")
+    assert kept.exists()

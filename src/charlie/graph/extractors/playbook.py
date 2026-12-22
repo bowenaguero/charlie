@@ -163,8 +163,9 @@ def _setter_edges(source_key: str, name: str, args: dict[str, Any], location: st
         return []
     return [
         data_ref_edge(source_key, "field", key, f"{location}.scriptarguments.{key}", task_name, Relation.WRITES_FIELD)
-        for key in args
-        if isinstance(key, str) and key not in _SETTER_NON_FIELD_ARGS
+        for key, value in args.items()
+        # Exported tasks list every field the command accepts, with an empty value for those it leaves alone.
+        if value and isinstance(key, str) and key not in _SETTER_NON_FIELD_ARGS
     ]
 
 

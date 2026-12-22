@@ -252,6 +252,83 @@ def find_targets(db_path: Path, query: str, component_type: ComponentType | None
     return [Target(r["target_ref"], ComponentType(r["target_type"])) for r in rows]
 
 
+@dataclass(frozen=True)
+class SearchHit:
+    target: Target
+    pack: str
+
+
+def search_names(
+    db_path: Path, query: str, component_type: ComponentType | None = None, pack: str | None = None
+) -> list[SearchHit]:
+    words = query.casefold().split()
+    clauses, params = [], []
+    for word in words:
+        clauses.append("instr(a.folded, ?) > 0")
+        params.append(word)
+    if component_type:
+        clauses.append("n.type = ?")
+        params.append(component_type.value)
+    if pack:
+        clauses.append("lower(n.pack) = lower(?)")
+        params.append(pack)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            f"""SELECT n.key, n.type, n.xsoar_id, n.name, n.pack, MIN(length(a.alias)) AS best
+                FROM aliases a JOIN nodes n ON n.key = a.node_key {where}
+                GROUP BY n.key""",  # noqa: S608
+            params,
+        ).fetchall()
+    # The closer a name's length is to the query, the closer the match; starting with the query wins ties.
+    folded = query.casefold().strip()
+    rows.sort(
+        key=lambda r: (
+            r["name"].casefold() != folded,
+            not r["name"].casefold().startswith(folded),
+            r["best"] if words else 0,
+            r["name"].casefold(),
+            r["type"],
+        )
+    )
+    return [SearchHit(Target(r["name"], ComponentType(r["type"]), r["key"], r["xsoar_id"]), r["pack"]) for r in rows]
+
+
+def list_packs(db_path: Path) -> list[str]:
+    with connect(db_path) as conn:
+        rows = conn.execute("SELECT DISTINCT pack FROM nodes WHERE pack != '' ORDER BY pack COLLATE NOCASE").fetchall()
+    return [r["pack"] for r in rows]
+
+
+@dataclass(frozen=True)
+class PackLink:
+    pack: str
+    components: list[str]
+
+
+def pack_links(db_path: Path, pack: str, needed: bool) -> list[PackLink]:
+    own, other = ("s", "t") if needed else ("t", "s")
+    with connect(db_path) as conn:
+        # A bare command such as "ip" links to every integration that has it, so it needs none of them in particular.
+        rows = conn.execute(
+            f"""WITH specific AS (
+                    SELECT source_key, MIN(target_key) AS target_key FROM edges
+                    WHERE target_key IS NOT NULL AND relation != ?
+                    GROUP BY source_key, relation, target_ref, location
+                    HAVING COUNT(DISTINCT target_key) = 1
+                )
+                SELECT DISTINCT {other}.pack AS pack, t.name AS name
+                FROM specific e JOIN nodes s ON s.key = e.source_key JOIN nodes t ON t.key = e.target_key
+                WHERE {own}.pack = ? AND {other}.pack != ? AND {other}.pack != ''
+                ORDER BY t.name COLLATE NOCASE""",  # noqa: S608
+            (Relation.ASSOCIATED_WITH.value, pack, pack),
+        ).fetchall()
+    by_pack: dict[str, list[str]] = defaultdict(list)
+    for row in rows:
+        by_pack[row["pack"]].append(row["name"])
+    return [PackLink(p, names) for p, names in sorted(by_pack.items(), key=lambda i: (-len(i[1]), i[0].casefold()))]
+
+
 def all_names(db_path: Path, component_type: ComponentType | None = None) -> list[Target]:
     type_filter = "AND a.type = ?" if component_type else ""
     params = (component_type.value,) if component_type else ()
@@ -312,6 +389,7 @@ class Link:
     other: Target
     location: str
     builtin: bool
+    reference: str = ""
 
 
 @dataclass(frozen=True)
@@ -364,6 +442,7 @@ def walk(
         depth = 1
         while frontier and depth <= max_depth:
             next_frontier: list[str] = []
+            frontier.sort(key=lambda row: row[2] == Relation.PROVIDED_BY.value)
             for via, reached, relation in frontier:
                 rel = Relation(relation)
                 if reached == start.key or rel in skip:
@@ -373,7 +452,10 @@ def walk(
                 ingestion = rel in INGESTION_RELATIONS
                 if ingestion and depth > 1 and not upstream:
                     continue
-                found.setdefault(reached, (depth, via, rel))
+                known = found.get(reached)
+                # Naming an integration outranks merely being one of many that provide a command.
+                if known is None or (rel == Relation.USES_INTEGRATION and known[2] == Relation.PROVIDED_BY):
+                    found[reached] = (depth, via, rel)
                 stops_here = ingestion and upstream
                 if not stops_here and reached not in expanded:
                     expanded.add(reached)
@@ -434,7 +516,7 @@ def node_details(db_path: Path, target: Target) -> NodeDetails:
         if target.key is None:
             incoming = _links(
                 conn,
-                """SELECT e.relation, n.key, n.type, n.xsoar_id, n.name, e.location, e.builtin
+                """SELECT e.relation, n.key, n.type, n.xsoar_id, n.name, e.location, e.builtin, e.target_ref
                    FROM edges e JOIN nodes n ON n.key = e.source_key
                    WHERE e.target_key IS NULL AND e.target_ref = ? AND e.target_type = ?""",
                 (target.name, target.type.value),
@@ -448,7 +530,7 @@ def node_details(db_path: Path, target: Target) -> NodeDetails:
         ]
         incoming = _links(
             conn,
-            """SELECT e.relation, n.key, n.type, n.xsoar_id, n.name, e.location, e.builtin
+            """SELECT e.relation, n.key, n.type, n.xsoar_id, n.name, e.location, e.builtin, e.target_ref
                FROM edges e JOIN nodes n ON n.key = e.source_key
                WHERE e.target_key = ?""",
             (target.key,),
@@ -456,7 +538,8 @@ def node_details(db_path: Path, target: Target) -> NodeDetails:
         outgoing = _links(
             conn,
             """SELECT e.relation, n.key, COALESCE(n.type, e.target_type) AS type, COALESCE(n.xsoar_id, '') AS xsoar_id,
-                      COALESCE(n.name, e.target_ref) AS name, e.location, e.builtin
+                      COALESCE(n.name, e.target_ref) AS name, e.location, e.builtin,
+                      e.target_ref
                FROM edges e LEFT JOIN nodes n ON n.key = e.target_key
                WHERE e.source_key = ?""",
             (target.key,),
@@ -472,6 +555,7 @@ def _links(conn: sqlite3.Connection, query: str, params: tuple) -> list[Link]:
             other=Target(r["name"], ComponentType(r["type"]), r["key"], r["xsoar_id"]),
             location=r["location"],
             builtin=bool(r["builtin"]),
+            reference=r["target_ref"],
         )
         for r in conn.execute(query, params)
     ]

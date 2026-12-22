@@ -16,23 +16,29 @@ _PACK_SUBDIR = Path("Packs") / "Custom"
 log = logging.getLogger(__name__)
 
 
-def download_xsoar_content(content_root: Path) -> None:
+def download_xsoar_content(content_root: Path, insecure: bool = False) -> None:
     missing = [v for v in _REQUIRED_ENV if not os.environ.get(v)]
     if missing:
-        raise RuntimeError(f"Missing required env vars: {', '.join(missing)}")
+        raise RuntimeError(
+            f"set {' and '.join(missing)} first (XSOAR 8 also needs XSIAM_AUTH_ID, the ID column of the API key)"
+        )
 
     sdk_path = shutil.which("demisto-sdk")
     if sdk_path is None:
-        raise RuntimeError("demisto-sdk not found. Install it with: pip install demisto-sdk")
+        raise RuntimeError("demisto-sdk not found; install it with: uv tool install demisto-sdk")
     log.debug("demisto-sdk found at %s", sdk_path)
 
     pack_dir = content_root / _PACK_SUBDIR
     log.debug("pack_dir: %s (exists=%s)", pack_dir, pack_dir.exists())
-    if pack_dir.exists():
-        shutil.rmtree(pack_dir)
-    pack_dir.mkdir(parents=True)
+    # The last good download stays in place until a new one succeeds.
+    staging_root = content_root.with_name(f"{content_root.name}.downloading")
+    staging = staging_root / _PACK_SUBDIR
+    shutil.rmtree(staging_root, ignore_errors=True)
+    staging.mkdir(parents=True)
 
-    cmd = ["demisto-sdk", "download", "--all-custom-content", "--insecure", "--output", str(pack_dir)]
+    cmd = ["demisto-sdk", "download", "--all-custom-content", "--output", str(staging)]
+    if insecure:
+        cmd.append("--insecure")
     log.debug("running: %s", " ".join(cmd))
     log.debug("DEMISTO_BASE_URL=%s", os.environ.get("DEMISTO_BASE_URL", "<not set>"))
 
@@ -53,7 +59,20 @@ def download_xsoar_content(content_root: Path) -> None:
                 successful,
             )
         else:
-            raise RuntimeError(f"demisto-sdk download failed:\n{(result.stderr or result.stdout).strip()}")
+            raise RuntimeError(_failure_message(result.stderr or result.stdout, insecure))
+
+    # The whole folder goes, because it may hold a clone from an earlier git setup.
+    shutil.rmtree(content_root, ignore_errors=True)
+    pack_dir.parent.mkdir(parents=True, exist_ok=True)
+    staging.replace(pack_dir)
+    shutil.rmtree(staging_root, ignore_errors=True)
+
+
+def _failure_message(output: str, insecure: bool) -> str:
+    message = f"demisto-sdk download failed:\n{output.strip()}"
+    if not insecure and "certificate" in output.lower():
+        message += "\nIf your server uses a self-signed certificate, run: charlie setup xsoar --insecure"
+    return message
 
 
 def _parse_successful_count(stdout: str) -> int:

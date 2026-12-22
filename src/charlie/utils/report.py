@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import json
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
+from dataclasses import dataclass, field
 from typing import Any
 
 from rich.console import Console
@@ -9,22 +10,9 @@ from rich.markup import escape
 from rich.tree import Tree
 
 from ..core.models import ComponentType
+from ..core.vocabulary import type_name
 from ..graph.model import Relation
 from ..graph.store import Link, NodeDetails, Reach, Target
-
-# Plural labels read better in a summary than enum values do.
-_PLURALS: dict[ComponentType, str] = {
-    ComponentType.PLAYBOOK: "playbooks",
-    ComponentType.AUTOMATION: "scripts",
-    ComponentType.INTEGRATION_COMMAND: "integration commands",
-    ComponentType.INTEGRATION: "integrations",
-    ComponentType.FIELD: "fields",
-    ComponentType.LAYOUT: "layouts",
-    ComponentType.LIST: "lists",
-    ComponentType.CLASSIFIER: "classifiers",
-    ComponentType.MAPPER: "mappers",
-    ComponentType.INCIDENT_TYPE: "incident types",
-}
 
 _TYPE_STYLES: dict[ComponentType, str] = {
     ComponentType.PLAYBOOK: "cyan",
@@ -34,56 +22,171 @@ _TYPE_STYLES: dict[ComponentType, str] = {
     ComponentType.FIELD: "magenta",
     ComponentType.INCIDENT_TYPE: "bold red",
 }
+_TYPE_ORDER = {component_type: position for position, component_type in enumerate(ComponentType)}
+_CALL_RELATIONS = (Relation.RUNS_COMMAND, Relation.CALLS)
 
-_ENTRY_POINTS = (ComponentType.INCIDENT_TYPE, ComponentType.INTEGRATION)
+# In a terminal, a tree longer than a screen or two hides the summary above it.
+_MAX_TREE_LINES = 50
+_MAX_SIBLINGS = 8
+_MAX_LINKS = 12
 _MAX_NAMED = 5
+
+
+def type_style(component_type: ComponentType) -> str:
+    return _TYPE_STYLES.get(component_type, "default")
 
 
 def label(target: Target) -> str:
     name = target.xsoar_id if target.type == ComponentType.INTEGRATION_COMMAND and target.xsoar_id else target.name
-    style = _TYPE_STYLES.get(target.type, "white")
-    return f"[{style}]{escape(name)}[/{style}] [dim]({target.type.value})[/dim]"
+    style = type_style(target.type)
+    return f"[{style}]{escape(name)}[/{style}] [dim]({type_name(target.type)})[/dim]"
 
 
-def summarize(start: Target, reaches: list[Reach], upstream: bool) -> list[str]:
-    if not reaches:
-        verb = "Nothing in the index depends on" if upstream else "Nothing in the index is used by"
-        return [f"{verb} {label(start)}."]
+@dataclass
+class _Branch:
+    """One line of the tree: a component, or one generic command that many integrations provide."""
 
-    counts = Counter(r.target.type for r in reaches)
-    direct = sum(1 for r in reaches if r.depth == 1)
-    breakdown = ", ".join(f"{n} {_plural(t, n)}" for t, n in counts.most_common())
-    lead = "depend on" if upstream else "are used by"
-    lines = [
-        f"[bold]{len(reaches)}[/bold] components {lead} {label(start)} ({direct} directly): {breakdown}.",
-    ]
-    for entry_type in _ENTRY_POINTS:
-        names = sorted(r.target.name for r in reaches if r.target.type == entry_type)
+    reach: Reach
+    providers: int = 1
+    children: list[_Branch] = field(default_factory=list)
+
+
+def _plant(reaches: list[Reach]) -> list[_Branch]:
+    by_parent: dict[str | None, list[Reach]] = defaultdict(list)
+    for reach in reaches:
+        by_parent[reach.via_key if reach.depth > 1 else None].append(reach)
+    for siblings in by_parent.values():
+        siblings.sort(key=lambda r: (_TYPE_ORDER[r.target.type], r.target.name.casefold()))
+
+    roots: list[_Branch] = []
+    pending: deque[tuple[str | None, list[_Branch]]] = deque([(None, roots)])
+    while pending:
+        parent_key, siblings = pending.popleft()
+        generic: dict[tuple[Relation, str], _Branch] = {}
+        names = Counter(_call_name(r) for r in by_parent.get(parent_key, []))
+        for reach in by_parent.get(parent_key, []):
+            call = _call_name(reach)
+            if call and names[call] > 1:
+                if call in generic:
+                    generic[call].providers += 1
+                    continue
+                generic[call] = branch = _Branch(reach)
+                siblings.append(branch)
+                continue
+            branch = _Branch(reach)
+            siblings.append(branch)
+            pending.append((reach.target.key, branch.children))
+    return roots
+
+
+def _call_name(reach: Reach) -> tuple[Relation, str] | None:
+    is_call = reach.relation in _CALL_RELATIONS and reach.target.type == ComponentType.INTEGRATION_COMMAND
+    return (reach.relation, reach.target.name) if is_call else None
+
+
+def _flatten(branches: list[_Branch]) -> list[_Branch]:
+    found: list[_Branch] = []
+    pending = deque(branches)
+    while pending:
+        branch = pending.popleft()
+        found.append(branch)
+        pending.extend(branch.children)
+    return found
+
+
+def summarize(start: Target, branches: list[_Branch], upstream: bool) -> list[str]:
+    if not branches:
+        return [f"Nothing depends on {label(start)}." if upstream else f"{label(start)} does not use anything."]
+
+    # Generic commands are counted once each, whichever integrations could end up running them.
+    generic = {b.reach.target.name: b.providers for b in _flatten(branches) if b.providers > 1}
+    specific = [b.reach.target for b in _flatten(branches) if b.providers == 1]
+    counts = Counter(t.type for t in specific)
+    counts[ComponentType.INTEGRATION_COMMAND] += len(generic)
+    total = sum(counts.values())
+    breakdown = ", ".join(f"{n} {type_name(t, n)}" for t, n in counts.most_common() if n)
+    noun = "component" if total == 1 else "components"
+    if upstream:
+        lead = f"[bold]{total}[/bold] {noun} {'depends' if total == 1 else 'depend'} on {label(start)}"
+    else:
+        lead = f"{label(start)} uses [bold]{total}[/bold] {noun}"
+    lines = [f"{lead}, {len(branches)} directly: {breakdown}."]
+
+    entry_types = (ComponentType.INCIDENT_TYPE, ComponentType.INTEGRATION) if upstream else (ComponentType.INTEGRATION,)
+    for entry_type in entry_types:
+        names = sorted((t.name for t in specific if t.type == entry_type), key=str.casefold)
         if names:
-            lines.append(f"Reaches {len(names)} {_plural(entry_type, len(names))}: {_name_list(names)}.")
+            verb = "Reaches" if upstream else "Needs"
+            lines.append(f"{verb} {len(names)} {type_name(entry_type, len(names))}: {_name_list(names)}.")
+    if generic:
+        names = sorted(generic, key=str.casefold)
+        what = "Generic command" if len(names) == 1 else f"{len(names)} generic commands"
+        lines.append(f"{what} that several integrations provide: {_name_list(names)}.")
     return lines
 
 
-def render_walk(console: Console, start: Target, reaches: list[Reach], upstream: bool) -> None:
-    for line in summarize(start, reaches, upstream):
+def render_walk(console: Console, start: Target, reaches: list[Reach], upstream: bool, full: bool = True) -> None:
+    branches = _plant(reaches)
+    for line in summarize(start, branches, upstream):
         console.print(line)
-    if not reaches:
+    if not branches:
         return
 
-    children: dict[str | None, list[Reach]] = defaultdict(list)
-    for reach in reaches:
-        children[reach.via_key if reach.depth > 1 else None].append(reach)
-
-    tree = Tree(label(start))
-    _grow(tree, children, None)
+    tree = Tree(label(start), guide_style="dim")
+    hidden = _grow(tree, branches, upstream, None if full else _MAX_TREE_LINES)
     console.print()
     console.print(tree)
+    if hidden:
+        console.print(
+            f"\n[dim]{hidden} more not shown. Use --full for everything, or --depth 1 for direct links only.[/dim]"
+        )
 
 
-def _grow(branch: Tree, children: dict[str | None, list[Reach]], parent_key: str | None) -> None:
-    for reach in children.get(parent_key, []):
-        node = branch.add(f"{label(reach.target)} [dim italic]{_relation_text(reach.relation)}[/dim italic]")
-        _grow(node, children, reach.target.key)
+def _grow(tree: Tree, branches: list[_Branch], upstream: bool, budget: int | None) -> int:
+    # Breadth first, so that a tight budget is spent on the closest components.
+    hidden = 0
+    pending = deque([(tree, branches)])
+    used = 0
+    while pending:
+        parent, siblings = pending.popleft()
+        shown = siblings
+        if budget is not None:
+            shown = _sample(siblings, max(budget - used, 0))
+        for branch in shown:
+            node = parent.add(_branch_label(branch, upstream))
+            used += 1
+            pending.append((node, branch.children))
+        kept = {id(b) for b in shown}
+        rest = [b for b in siblings if id(b) not in kept]
+        if rest:
+            counts = Counter(b.reach.target.type for b in rest)
+            parent.add("[dim]… " + ", ".join(f"{n} more {type_name(t, n)}" for t, n in counts.most_common()) + "[/dim]")
+            hidden += len(_flatten(rest))
+    return hidden
+
+
+def _sample(siblings: list[_Branch], room: int) -> list[_Branch]:
+    taken: Counter[ComponentType] = Counter()
+    shown = []
+    for branch in siblings:
+        component_type = branch.reach.target.type
+        if len(shown) < room and taken[component_type] < _MAX_SIBLINGS:
+            taken[component_type] += 1
+            shown.append(branch)
+    return shown
+
+
+def _branch_label(branch: _Branch, upstream: bool) -> str:
+    target = branch.reach.target
+    if branch.providers > 1:
+        name = (
+            f"[yellow]{escape(target.name)}[/yellow] [dim](command, from any of {branch.providers} integrations)[/dim]"
+        )
+    else:
+        name = label(target)
+    relation = f"[dim italic]{relation_text(branch.reach.relation)}[/dim italic]"
+    # The relation always reads from the component that holds the reference to the one it points at.
+    return f"{name} [dim]·[/dim] {relation}" if upstream else f"{relation} [dim]·[/dim] {name}"
 
 
 def walk_json(start: Target, reaches: list[Reach], upstream: bool) -> str:
@@ -99,44 +202,72 @@ def walk_json(start: Target, reaches: list[Reach], upstream: bool) -> str:
     return json.dumps(payload, indent=2)
 
 
-def render_details(console: Console, details: NodeDetails) -> None:
+def render_details(console: Console, details: NodeDetails, locations: bool = False, full: bool = True) -> None:
     target = details.target
     console.print(label(target))
     if target.key is None:
-        console.print("[dim]Not defined in this repo: a platform built-in or content from another pack.[/dim]")
+        console.print("[dim]Not defined in this repo: a platform built-in, or content from somewhere else.[/dim]")
     else:
-        console.print(f"  id:      {escape(target.xsoar_id)}")
-        console.print(f"  pack:    {escape(details.pack or '-')}")
-        console.print(f"  file:    {escape(details.display_path)}")
         other_aliases = [a for a in details.aliases if a not in (target.name, target.xsoar_id)]
-        if other_aliases:
-            console.print(f"  aliases: {escape(', '.join(other_aliases))}")
+        rows = (
+            ("id", target.xsoar_id),
+            ("pack", details.pack),
+            ("file", details.display_path),
+            ("aliases", ", ".join(other_aliases)),
+        )
+        for title, value in rows:
+            if value:
+                console.print(f"  [dim]{title + ':':<9}[/dim]{escape(value)}")
 
-    _render_links(console, f"Used by ({len(details.incoming)})", details.incoming)
+    hidden = _render_links(console, "Used by", details.incoming, locations, full, incoming=True)
     if target.key is not None:
-        _render_links(console, f"Uses ({len(details.outgoing)})", details.outgoing)
+        hidden += _render_links(console, "Uses", details.outgoing, locations, full, incoming=False)
+    if hidden:
+        console.print(f"\n[dim]{hidden} more not shown. Use --full for everything.[/dim]")
 
 
-def _render_links(console: Console, title: str, links: list[Link]) -> None:
-    console.print(f"\n[bold]{title}[/bold]")
-    if not links:
-        console.print("  [dim]none[/dim]")
-        return
-    by_relation: dict[Relation, list[Link]] = defaultdict(list)
+def _render_links(console: Console, title: str, links: list[Link], locations: bool, full: bool, incoming: bool) -> int:
+    by_relation: dict[Relation, dict[str, list[Link]]] = defaultdict(lambda: defaultdict(list))
     for link in links:
-        by_relation[link.relation].append(link)
+        by_relation[link.relation][_link_identity(link, incoming)].append(link)
+    others = {ident for group in by_relation.values() for ident in group}
+    console.print(f"\n[bold]{title}[/bold] [dim]({len(others)})[/dim]")
+    if not links:
+        console.print("  [dim]nothing[/dim]")
+        return 0
+
+    hidden = 0
     for relation, group in by_relation.items():
-        console.print(f"  [dim]{_relation_text(relation)}[/dim]")
-        seen: set[str] = set()
-        for link in group:
-            ident = link.other.key or link.other.name
-            if ident in seen:
-                continue
-            seen.add(ident)
-            suffix = (
-                " [dim](built-in)[/dim]" if link.builtin else ("" if link.other.key else " [dim](not in repo)[/dim]")
-            )
-            console.print(f"    {label(link.other)}{suffix}")
+        console.print(f"  [dim italic]{relation_text(relation)}[/dim italic]")
+        shown = list(group.values()) if full else list(group.values())[:_MAX_LINKS]
+        for same in shown:
+            console.print(f"    {_link_label(same)}")
+            if locations:
+                for location in dict.fromkeys(link.location for link in same if link.location):
+                    console.print(f"      [dim]{escape(location)}[/dim]")
+        rest = len(group) - len(shown)
+        if rest:
+            console.print(f"    [dim]… {rest} more[/dim]")
+        hidden += rest
+    return hidden
+
+
+def _link_identity(link: Link, incoming: bool) -> str:
+    # Going out, one bare command links to every integration that provides it; show that as one line.
+    if not incoming and link.relation in _CALL_RELATIONS and link.other.type == ComponentType.INTEGRATION_COMMAND:
+        return f"command:{link.reference}"
+    return link.other.key or link.other.name
+
+
+def _link_label(links: list[Link]) -> str:
+    first = links[0]
+    providers = len({link.other.key for link in links})
+    if providers > 1:
+        name = first.other.name
+        return f"[yellow]{escape(name)}[/yellow] [dim](command, from any of {providers} integrations)[/dim]"
+    if first.builtin and not first.other.key:
+        return f"{label(first.other)} [dim](built-in)[/dim]"
+    return label(first.other) if first.other.key else f"{label(first.other)} [dim](not in this repo)[/dim]"
 
 
 def details_json(details: NodeDetails) -> str:
@@ -165,13 +296,8 @@ def _target_json(target: Target) -> dict[str, Any]:
     return {"key": target.key, "name": target.name, "type": target.type.value, "id": target.xsoar_id or None}
 
 
-def _relation_text(relation: Relation) -> str:
+def relation_text(relation: Relation) -> str:
     return relation.value.replace("_", " ")
-
-
-def _plural(component_type: ComponentType, count: int) -> str:
-    plural = _PLURALS.get(component_type, component_type.value)
-    return plural if count != 1 else plural.removesuffix("s")
 
 
 def _name_list(names: list[str]) -> str:
