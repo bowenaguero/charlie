@@ -5,6 +5,8 @@ import logging
 import typer
 
 from . import __version__
+from .commands.check import check
+from .commands.diff import diff
 from .commands.explore import impact, show, uses
 from .commands.index import index, reindex
 from .commands.pack import pack
@@ -16,6 +18,7 @@ from .services.updater import UpdateChecker
 from .utils.console import err, out
 
 _ASK = "Ask about a component"
+_REVIEW = "Review and clean up"
 _BROWSE = "Look around"
 _CONTENT = "Set up and refresh"
 
@@ -67,6 +70,8 @@ def _welcome(ctx: typer.Context) -> None:
 app.command(rich_help_panel=_ASK)(impact)
 app.command(rich_help_panel=_ASK)(uses)
 app.command(rich_help_panel=_ASK)(show)
+app.command(rich_help_panel=_REVIEW)(diff)
+app.command(rich_help_panel=_REVIEW)(check)
 app.command(rich_help_panel=_BROWSE)(search)
 app.command(rich_help_panel=_BROWSE)(pack)
 app.command(rich_help_panel=_BROWSE)(status)

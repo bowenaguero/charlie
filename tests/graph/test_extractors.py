@@ -3,7 +3,8 @@ from pathlib import Path
 import pytest
 
 from charlie.core.models import ComponentType
-from charlie.graph.extractors.common import iter_data_refs
+from charlie.graph.extractors.common import is_builtin_field, iter_data_refs
+from charlie.graph.extractors.layout import extract as extract_layout
 from charlie.graph.extractors.playbook import extract as extract_playbook
 from charlie.graph.loader import ContentFile, _type_from_path
 from charlie.graph.model import Relation
@@ -96,3 +97,36 @@ def test_title_task_has_no_edges():
 )
 def test_type_from_path(path, expected):
     assert _type_from_path(Path("/Reports/content") / path, Path("/Reports/content")) == expected
+
+
+@pytest.mark.parametrize("name", ["dbotcreated", "incident_dbotcreated", "indicator_sla", "Severity"])
+def test_platform_fields_are_builtin(name):
+    assert is_builtin_field(name)
+
+
+def test_custom_field_with_prefix_is_not_builtin():
+    assert not is_builtin_field("incident_emailsubject")
+
+
+def test_layout_builtin_script_is_marked_builtin():
+    data = {"id": "L", "name": "L", "detailsV2": {"items": [{"scriptId": "Builtin|||appendIndicatorField"}]}}
+    extraction = extract_layout(ContentFile(Path("/l.json"), ComponentType.LAYOUT, data, "Pack"))
+    assert [e.builtin for e in extraction.edges] == [True]
+
+
+def test_set_incident_options_are_not_fields():
+    task = {
+        "task": {"script": "Builtin|||setIncident", "iscommand": True, "brand": "Builtin"},
+        "scriptarguments": {"deleteEmptyField": {"simple": "true"}, "emailsubject": {"simple": "x"}},
+    }
+    written = [e.target_ref for e in _playbook({"1": task}).edges if e.relation == Relation.WRITES_FIELD]
+    assert written == ["emailsubject"]
+
+
+def test_set_incident_arguments_left_empty_are_not_writes():
+    task = {
+        "task": {"script": "Builtin|||setIncident", "iscommand": True, "brand": "Builtin"},
+        "scriptarguments": {"emailsubject": {}, "emailfrom": {"simple": "a@example.com"}},
+    }
+    written = [e.target_ref for e in _playbook({"1": task}).edges if e.relation == Relation.WRITES_FIELD]
+    assert written == ["emailfrom"]

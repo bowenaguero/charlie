@@ -12,7 +12,7 @@ from ..graph.store import search_names
 from ..utils.console import fail, out
 from ..utils.report import type_style
 from .options import TypeOpt, complete_pack
-from .targeting import display_name, require_index
+from .targeting import display_name, require_index, resolve_pack
 
 _TERMINAL_LIMIT = 30
 
@@ -31,6 +31,8 @@ def search(
     """
     cfg = Config()
     require_index(cfg.db_path)
+    if pack is not None:
+        pack = resolve_pack(pack, cfg.db_path)
     hits = search_names(cfg.db_path, query, component_type, pack)
     if not hits:
         fail("no components match.", "Try fewer words, or drop --type or --pack.")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 import logging
 import shlex
 from pathlib import Path
@@ -9,7 +10,7 @@ from rich.markup import escape
 
 from ..core.models import ComponentType
 from ..core.vocabulary import type_flag, type_name
-from ..graph.store import StaleIndexError, Target, check_schema, search_names
+from ..graph.store import StaleIndexError, Target, check_schema, list_packs, search_names
 from ..services.resolver import resolve
 from ..utils.console import err, fail, is_interactive
 
@@ -49,6 +50,16 @@ def resolve_target(name: str | None, component_type: ComponentType | None, db_pa
         err.print(f"Nothing is named [bold]{escape(name)}[/bold]{_of_type(component_type)}.")
         return _pick("Did you mean one of these?", resolution.suggestions)
     _fail_not_found(name, component_type, resolution.suggestions)
+
+
+def resolve_pack(name: str, db_path: Path) -> str:
+    packs = {p.casefold(): p for p in list_packs(db_path)}
+    match = packs.get(name.strip().casefold())
+    if match is not None:
+        return match
+    close = difflib.get_close_matches(name.casefold(), packs, n=5)
+    hint = f"Did you mean: {escape(', '.join(packs[c] for c in close))}" if close else ""
+    fail(f"no pack is named [bold]{escape(name)}[/bold].", hint)
 
 
 def display_name(target: Target) -> str:

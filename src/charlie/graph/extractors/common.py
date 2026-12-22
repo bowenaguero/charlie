@@ -39,6 +39,8 @@ BUILTIN_FIELDS = frozenset({
     "dbotMirrorId",
     "dbotMirrorDirection",
     "dbotMirrorInstance",
+    "dbotMirrorTags",
+    "dbotMirrorLastSync",
     "isPlayground",
     "runStatus",
     "rawJSON",
@@ -55,12 +57,24 @@ BUILTIN_FIELDS = frozenset({
     "comment",
     "tags",
     "dbotscore",
+    "dbotcreated",
+    "dbotclosed",
+    "dbotmodified",
+    "dbotduedate",
+    "dbotstatus",
+    "dbottotaltime",
+    "dbotsource",
+    "source",
+    "sla",
+    "reminder",
+    "aggregatedreliability",
 })
 _BUILTIN_FIELDS_FOLDED = frozenset(f.casefold() for f in BUILTIN_FIELDS)
 
 
 def is_builtin_field(name: str) -> bool:
-    return name.casefold() in _BUILTIN_FIELDS_FOLDED
+    bare = name.split("_", 1)[1] if name.startswith(("incident_", "indicator_")) else name
+    return bare.casefold() in _BUILTIN_FIELDS_FOLDED
 
 
 _DQ = re.compile(r"\$\{\s*(incident|indicator|alert|lists|CustomFields)\.([^}]+?)\s*\}")

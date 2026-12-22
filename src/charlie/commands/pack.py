@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-import difflib
 from typing import Annotated
 
 import typer
 from rich.markup import escape
 
 from ..core.config import Config
-from ..graph.store import PackLink, list_packs, pack_links
-from ..utils.console import fail, out
+from ..graph.store import PackLink, pack_links
+from ..utils.console import out
 from .options import complete_pack
-from .targeting import require_index
+from .targeting import require_index, resolve_pack
 
 _MAX_EXAMPLES = 3
 _MAX_PACKS = 15
@@ -28,14 +27,7 @@ def pack(
     """
     cfg = Config()
     require_index(cfg.db_path)
-    packs = list_packs(cfg.db_path)
-    match = next((p for p in packs if p.casefold() == name.casefold()), None)
-    if match is None:
-        close = difflib.get_close_matches(name.casefold(), {p.casefold(): p for p in packs}, n=5)
-        names = {p.casefold(): p for p in packs}
-        hint = f"Did you mean: {escape(', '.join(names[c] for c in close))}" if close else ""
-        fail(f"no pack is named [bold]{escape(name)}[/bold].", hint)
-
+    match = resolve_pack(name, cfg.db_path)
     needs = pack_links(cfg.db_path, match, needed=True)
     needed_by = pack_links(cfg.db_path, match, needed=False)
     show_all = full or not out.is_terminal

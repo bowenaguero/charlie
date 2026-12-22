@@ -14,9 +14,10 @@ def _reach(number, depth=1, via=None):
 
 
 def _render(reaches, full):
-    console = Console(file=StringIO(), width=200)
+    stream = StringIO()
+    console = Console(file=stream, width=200)
     render_walk(console, Target("Print", ComponentType.AUTOMATION, "automation:Print"), reaches, True, full=full)
-    return console.file.getvalue()
+    return stream.getvalue()
 
 
 def test_long_trees_are_shortened_but_the_count_is_exact():
