@@ -29,6 +29,10 @@ class Relation(str, Enum):
     USES_CLASSIFIER = "uses_classifier"
     USES_MAPPER = "uses_mapper"
     ASSOCIATED_WITH = "associated_with"
+    USES_WIDGET = "uses_widget"
+    QUERIES_FIELD = "queries_field"
+    QUERIES_TYPE = "queries_type"
+    CREATES_TYPE = "creates_type"
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,8 @@ class Edge:
     context: str = ""
     builtin: bool = False
     alt_ref: str = ""
+    # Guessed from free text such as a search query: kept only when it matches a known component.
+    tentative: bool = False
 
 
 def node_key(component_type: ComponentType, identity: str) -> str:

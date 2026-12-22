@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -27,6 +28,16 @@ _DIR_TO_TYPE: dict[str, ComponentType] = {
     "IncidentTypes": ComponentType.INCIDENT_TYPE,
     "IncidentFields": ComponentType.FIELD,
     "IndicatorFields": ComponentType.FIELD,
+    "IndicatorTypes": ComponentType.INDICATOR_TYPE,
+    "GenericFields": ComponentType.GENERIC_FIELD,
+    "GenericTypes": ComponentType.GENERIC_TYPE,
+    "Dashboards": ComponentType.DASHBOARD,
+    "Widgets": ComponentType.WIDGET,
+    "Reports": ComponentType.REPORT,
+    "Jobs": ComponentType.JOB,
+    "PreProcessRules": ComponentType.PREPROCESS_RULE,
+    "Triggers": ComponentType.TRIGGER,
+    "LayoutRules": ComponentType.LAYOUT_RULE,
 }
 
 _PREFIX_TO_TYPE: dict[str, ComponentType] = {
@@ -42,12 +53,25 @@ _PREFIX_TO_TYPE: dict[str, ComponentType] = {
     "incidenttype": ComponentType.INCIDENT_TYPE,
     "incidentfield": ComponentType.FIELD,
     "indicatorfield": ComponentType.FIELD,
+    "indicatortype": ComponentType.INDICATOR_TYPE,
+    "reputation": ComponentType.INDICATOR_TYPE,
+    "genericfield": ComponentType.GENERIC_FIELD,
+    "generictype": ComponentType.GENERIC_TYPE,
+    "dashboard": ComponentType.DASHBOARD,
+    "widget": ComponentType.WIDGET,
+    "report": ComponentType.REPORT,
+    "job": ComponentType.JOB,
+    "preprocessrule": ComponentType.PREPROCESS_RULE,
+    "preprocessingrule": ComponentType.PREPROCESS_RULE,
+    "trigger": ComponentType.TRIGGER,
+    "layoutrule": ComponentType.LAYOUT_RULE,
 }
 
 # Test playbooks and docs reference everything they test or describe; indexing them hides real usage.
 _SKIP_DIRS = frozenset({".git", "TestPlaybooks", "ReleaseNotes", "doc_files", "doc_imgs", "test_data", "node_modules"})
 _CONTENT_SUFFIXES = frozenset({".yml", ".yaml", ".json"})
 _CODE_SUFFIXES = (".py", ".js", ".ps1")
+_TRACKED_SUFFIXES = (*sorted(_CONTENT_SUFFIXES), *_CODE_SUFFIXES)
 _MAPPER_KINDS = frozenset({"mapping-incoming", "mapping-outgoing", "mapping"})
 
 
@@ -60,32 +84,61 @@ class ContentFile:
     code: str = ""
 
 
-def iter_content(root: Path) -> Iterator[ContentFile]:
-    for path in _walk(root):
-        component_type = _type_from_path(path)
-        if component_type is None:
+@dataclass(frozen=True)
+class Candidate:
+    path: Path
+    type: ComponentType
+    pack: str
+
+
+class UnreadableFileError(Exception):
+    pass
+
+
+def find_candidates(root: Path) -> list[Candidate]:
+    found: list[Candidate] = []
+    for entry in _walk(str(root)):
+        path = Path(entry.path)
+        if path.suffix not in _CONTENT_SUFFIXES:
             continue
-        data = _load(path)
-        if data is None:
-            continue
-        component_type = _refine_type(component_type, data)
-        if component_type is None:
-            continue
-        code = _code_for(path, component_type, data)
-        yield ContentFile(path=path, type=component_type, data=data, pack=_pack_of(path, root), code=code)
+        component_type = _type_from_path(path, root)
+        if component_type is not None:
+            found.append(Candidate(path, component_type, _pack_of(path, root)))
+    return found
 
 
-def _walk(root: Path) -> Iterator[Path]:
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
-        for filename in filenames:
-            path = Path(dirpath) / filename
-            if path.suffix in _CONTENT_SUFFIXES:
-                yield path
+def fingerprint(root: Path) -> str:
+    entries = []
+    for entry in _walk(str(root)):
+        stat = entry.stat()
+        entries.append(f"{entry.path}\0{stat.st_mtime_ns}\0{stat.st_size}")
+    return hashlib.blake2b("\n".join(sorted(entries)).encode("utf-8", "surrogateescape"), digest_size=16).hexdigest()
 
 
-def _type_from_path(path: Path) -> ComponentType | None:
-    for part in reversed(path.parts[:-1]):
+def load_content(candidate: Candidate) -> ContentFile | None:
+    data = _load(candidate.path)
+    if not isinstance(data, dict):
+        return None
+    component_type = _refine_type(candidate.type, data)
+    if component_type is None:
+        return None
+    code = _code_for(candidate.path, component_type, data)
+    return ContentFile(path=candidate.path, type=component_type, data=data, pack=candidate.pack, code=code)
+
+
+def _walk(directory: str) -> Iterator[os.DirEntry[str]]:
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            if entry.is_dir():
+                if entry.name not in _SKIP_DIRS and not entry.name.startswith(".") and not entry.is_symlink():
+                    yield from _walk(entry.path)
+            elif entry.name.endswith(_TRACKED_SUFFIXES) and entry.is_file():
+                yield entry
+
+
+def _type_from_path(path: Path, root: Path) -> ComponentType | None:
+    # Folders above the root say nothing about its content, but the root itself may be a Playbooks/ folder.
+    for part in reversed((root.name, *path.relative_to(root).parts[:-1])):
         if part in _DIR_TO_TYPE:
             return _DIR_TO_TYPE[part]
     stem = path.stem.lower()
@@ -95,14 +148,13 @@ def _type_from_path(path: Path) -> ComponentType | None:
     return None
 
 
-def _load(path: Path) -> dict[str, Any] | None:
+def _load(path: Path) -> Any:
     try:
         text = path.read_text(encoding="utf-8")
-        data = json.loads(text) if path.suffix == ".json" else yaml.load(text, Loader=_YAML_LOADER)  # noqa: S506
+        return json.loads(text) if path.suffix == ".json" else yaml.load(text, Loader=_YAML_LOADER)  # noqa: S506
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, yaml.YAMLError) as exc:
         log.debug("skipping unreadable file %s: %s", path, exc)
-        return None
-    return data if isinstance(data, dict) else None
+        raise UnreadableFileError(str(exc)) from exc
 
 
 def _refine_type(component_type: ComponentType, data: dict[str, Any]) -> ComponentType | None:
@@ -111,7 +163,7 @@ def _refine_type(component_type: ComponentType, data: dict[str, Any]) -> Compone
             return component_type if isinstance(data.get("tasks"), dict) else None
         case ComponentType.CLASSIFIER | ComponentType.MAPPER:
             return ComponentType.MAPPER if data.get("type") in _MAPPER_KINDS else ComponentType.CLASSIFIER
-        case ComponentType.FIELD:
+        case ComponentType.FIELD | ComponentType.GENERIC_FIELD:
             return component_type if data.get("cliName") else None
         case ComponentType.AUTOMATION:
             return component_type if "script" in data and data.get("name") else None
@@ -119,7 +171,7 @@ def _refine_type(component_type: ComponentType, data: dict[str, Any]) -> Compone
             return component_type if isinstance(data.get("script"), dict) else None
         case ComponentType.LAYOUT:
             return component_type if any(k in data for k in ("detailsV2", "layout", "group")) else None
-    return component_type if data.get("id") or data.get("name") else None
+    return component_type if any(data.get(key) for key in ("id", "name", "trigger_id", "rule_id")) else None
 
 
 def _code_for(path: Path, component_type: ComponentType, data: dict[str, Any]) -> str:

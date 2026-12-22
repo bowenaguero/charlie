@@ -125,6 +125,6 @@ def test_text_search_is_off_by_default(tmp_path):
 def test_text_search_treats_target_as_literal(tmp_path):
     # "|||" as a regex is an alternation with empty branches and would match every line.
     (tmp_path / "Playbooks").mkdir()
-    (tmp_path / "Playbooks" / "playbook-A.yml").write_text("name: A\nunrelated: line\nscript: Gmail|||send-mail\n")
+    (tmp_path / "Playbooks" / "playbook-A.yml").write_text("name: A\ntasks: {}\nscript: Gmail|||send-mail\n")
     result = _scan(tmp_path, "Gmail|||send-mail", ComponentType.INTEGRATION_COMMAND, include_text=True)
     assert [r.location.line for r in result.refs] == [3]

@@ -10,7 +10,7 @@ from pathlib import Path
 from ..core.models import ComponentType
 from .model import Edge, Node, Relation
 
-SCHEMA_VERSION = "2"
+SCHEMA_VERSION = "3"
 
 _SCHEMA = """
 CREATE TABLE meta (
@@ -102,7 +102,13 @@ def connect(db_path: Path) -> Generator[sqlite3.Connection, None, None]:
         conn.close()
 
 
-def write_graph(db_path: Path, nodes: Iterable[Node], edges: Iterable[Edge], root: Path) -> WriteStats:
+def write_graph(
+    db_path: Path,
+    nodes: Iterable[Node],
+    edges: Iterable[Edge],
+    root: Path,
+    meta: dict[str, str] | None = None,
+) -> WriteStats:
     node_list = _merge_nodes(nodes)
     resolver = _AliasIndex(node_list)
     # dict.fromkeys dedupes repeat files of one component; SQLite UNIQUE treats NULL targets as distinct.
@@ -113,7 +119,7 @@ def write_graph(db_path: Path, nodes: Iterable[Node], edges: Iterable[Edge], roo
         conn.executescript(_SCHEMA)
         conn.executemany(
             "INSERT INTO meta (key, value) VALUES (?, ?)",
-            [("schema_version", SCHEMA_VERSION), ("root", str(root))],
+            [("schema_version", SCHEMA_VERSION), ("root", str(root)), *(meta or {}).items()],
         )
         conn.executemany(
             "INSERT INTO nodes (key, type, xsoar_id, name, file_path, pack) VALUES (?, ?, ?, ?, ?, ?)",
@@ -183,9 +189,20 @@ class _AliasIndex:
         base = (edge.source_key, edge.relation.value, edge.target_types[0].value, edge.target_ref)
         tail = (int(edge.builtin), edge.location, edge.context)
         if not keys:
-            return [(*base, None, *tail)]
+            return [] if edge.tentative else [(*base, None, *tail)]
         # A key the edge's own source owns would be a self-loop from alias overlap; drop it.
         return [(*base, key, *tail) for key in sorted(keys) if key != edge.source_key]
+
+
+def read_meta(db_path: Path) -> dict[str, str]:
+    with connect(db_path) as conn:
+        return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")}
+
+
+def count_by_type(db_path: Path) -> dict[ComponentType, int]:
+    with connect(db_path) as conn:
+        rows = conn.execute("SELECT type, COUNT(*) AS n FROM nodes GROUP BY type ORDER BY n DESC, type").fetchall()
+    return {ComponentType(r["type"]): r["n"] for r in rows}
 
 
 def check_schema(db_path: Path) -> None:
@@ -320,7 +337,15 @@ class NodeDetails:
 WEAK_RELATIONS = frozenset({Relation.ASSOCIATED_WITH})
 # Classifiers and mappers point at an incident type by name; they are affected when the type itself changes,
 # not when something behind its playbook or layout does.
-DIRECT_ONLY_RELATIONS = frozenset({Relation.CLASSIFIES_TO, Relation.MAPS_TYPE})
+DIRECT_ONLY_RELATIONS = frozenset({
+    Relation.CLASSIFIES_TO,
+    Relation.MAPS_TYPE,
+    Relation.CREATES_TYPE,
+    Relation.QUERIES_TYPE,
+})
+# An integration's default classifier and mapper only matter when it fetches incidents. Its commands do not
+# depend on them, so a chain never runs field -> mapper -> integration -> every playbook using its commands.
+INGESTION_RELATIONS = frozenset({Relation.USES_CLASSIFIER, Relation.USES_MAPPER})
 _IN_CHUNK = 500
 
 
@@ -335,17 +360,24 @@ def walk(
     found: dict[str, tuple[int, str | None, Relation]] = {}
     with connect(db_path) as conn:
         frontier = _first_hop(conn, start, upstream, far, near)
+        expanded: set[str] = set()
         depth = 1
         while frontier and depth <= max_depth:
             next_frontier: list[str] = []
             for via, reached, relation in frontier:
                 rel = Relation(relation)
-                if reached == start.key or reached in found or rel in skip:
+                if reached == start.key or rel in skip:
                     continue
                 if depth > 1 and rel in DIRECT_ONLY_RELATIONS:
                     continue
-                found[reached] = (depth, via, rel)
-                next_frontier.append(reached)
+                ingestion = rel in INGESTION_RELATIONS
+                if ingestion and depth > 1 and not upstream:
+                    continue
+                found.setdefault(reached, (depth, via, rel))
+                stops_here = ingestion and upstream
+                if not stops_here and reached not in expanded:
+                    expanded.add(reached)
+                    next_frontier.append(reached)
             depth += 1
             frontier = _hop(conn, next_frontier, near, far) if depth <= max_depth else []
         targets = _targets_by_key(conn, list(found))

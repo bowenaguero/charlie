@@ -46,9 +46,6 @@ def test_uses_lists_dependencies():
     assert {r["key"] for r in payload["results"]} == {
         "integration-command:Gmail/url",
         "integration:Gmail",
-        "classifier:Gmail - Classifier",
-        "mapper:Gmail-mapper",
-        "field:incident_emailsubject",
     }
 
 

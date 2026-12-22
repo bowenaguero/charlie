@@ -85,6 +85,9 @@ def test_title_task_has_no_edges():
         ("Packs/P/IndicatorFields/indicatorfield-x.json", ComponentType.FIELD),
         ("Packs/P/IncidentTypes/incidenttype-x.json", ComponentType.INCIDENT_TYPE),
         ("Packs/P/Lists/L/L.json", ComponentType.LIST),
+        ("Packs/P/Jobs/job-x.json", ComponentType.JOB),
+        ("Packs/P/IndicatorTypes/reputation-x.json", ComponentType.INDICATOR_TYPE),
+        ("preprocessrule-x.json", ComponentType.PREPROCESS_RULE),
         ("playbook-Flat.yml", ComponentType.PLAYBOOK),
         ("mapper-Flat.json", ComponentType.MAPPER),
         ("Packs/P/README.md", None),
@@ -92,4 +95,4 @@ def test_title_task_has_no_edges():
     ],
 )
 def test_type_from_path(path, expected):
-    assert _type_from_path(Path(path)) == expected
+    assert _type_from_path(Path("/Reports/content") / path, Path("/Reports/content")) == expected

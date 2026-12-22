@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from ...core.models import ComponentType
@@ -8,6 +9,7 @@ from ..model import Edge, Extraction, Node, Relation, make_node, node_key
 from .common import text
 from .script import code_edges
 
+_UUID = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", re.IGNORECASE)
 _DEFAULT_LINKS = (
     ("defaultclassifier", Relation.USES_CLASSIFIER, ComponentType.CLASSIFIER),
     ("defaultClassifier", Relation.USES_CLASSIFIER, ComponentType.CLASSIFIER),
@@ -22,7 +24,14 @@ def extract(source: ContentFile) -> Extraction:
     integration_id = text(common.get("id")) if isinstance(common, dict) else ""
     name = text(data.get("name"))
     display = text(data.get("display"))
-    node = make_node(ComponentType.INTEGRATION, integration_id, name, source.path, source.pack, (display,))
+    node = make_node(
+        ComponentType.INTEGRATION,
+        integration_id or name,
+        _readable_name(integration_id, name, display),
+        source.path,
+        source.pack,
+        (name, display),
+    )
 
     result = Extraction(nodes=[node])
     for command in _commands(data):
@@ -49,12 +58,21 @@ def _command_node(integration: Node, command: str) -> Node:
     return Node(
         key=node_key(ComponentType.INTEGRATION_COMMAND, f"{integration.xsoar_id}/{command}"),
         type=ComponentType.INTEGRATION_COMMAND,
-        xsoar_id=f"{integration.xsoar_id}|||{command}",
+        xsoar_id=f"{_brand(integration)}|||{command}",
         name=command,
         file=integration.file,
         pack=integration.pack,
         aliases=frozenset({command, *(f"{brand}|||{command}" for brand in brands)}),
     )
+
+
+def _brand(integration: Node) -> str:
+    # Integrations built in the XSOAR UI get a UUID as their id, which means nothing to a reader.
+    return integration.name if _UUID.match(integration.xsoar_id) else integration.xsoar_id
+
+
+def _readable_name(integration_id: str, name: str, display: str) -> str:
+    return display if display and _UUID.match(name or integration_id) else name
 
 
 def _default_links(source_key: str, data: dict[str, Any]) -> list[Edge]:

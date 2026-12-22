@@ -94,10 +94,14 @@ def _xsoar_setup(cfg: Config) -> None:
 
 
 def run_index(cfg: Config) -> None:
-    from ..graph.builder import build_index
+    from ..graph.builder import EmptyContentError, build_index
 
-    with _console.status("Indexing repo…"):
-        stats = build_index(cfg.repo_local_path, cfg.db_path)
+    try:
+        with _console.status("Indexing repo…"):
+            stats = build_index(cfg.repo_local_path, cfg.db_path)
+    except EmptyContentError as exc:
+        _console.print(f"[red]error:[/red] no XSOAR content found in {exc}")
+        raise typer.Exit(1) from exc
     _console.print(
         f"[green]✓[/green] Indexed [bold]{stats.nodes}[/bold] components from [bold]{stats.files_indexed}[/bold] files "
         f"in [dim]{stats.duration_s:.1f}s[/dim]"
