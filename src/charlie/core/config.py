@@ -20,6 +20,14 @@ class Config:
         return self._path
 
     @property
+    def is_configured(self) -> bool:
+        return self.repo_local_path.exists()
+
+    @property
+    def managed_path(self) -> Path:
+        return _REPO_CLONE_PATH
+
+    @property
     def repo_local_path(self) -> Path:
         local = self.load().get("local_path")
         if self.get_content_source() == "local" and local:
@@ -55,6 +63,14 @@ class Config:
     def set_content_source(self, source: str) -> None:
         data = self.load()
         data["content_source"] = source
+        self.save(data)
+
+    def get_insecure(self) -> bool:
+        return bool(self.load().get("xsoar_insecure", False))
+
+    def set_insecure(self, insecure: bool) -> None:
+        data = self.load()
+        data["xsoar_insecure"] = insecure
         self.save(data)
 
     def set_local_path(self, path: Path) -> None:

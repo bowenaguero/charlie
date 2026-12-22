@@ -7,8 +7,9 @@ from typing import Any
 from rich.console import Console
 from rich.markup import escape
 
+from ..core.vocabulary import type_name
 from ..graph.health import HealthReport, MissingRef
-from .report import label, plural, target_json
+from .report import label, target_json
 
 _MAX_REFERRERS = 3
 
@@ -64,7 +65,7 @@ def _render_unreferenced(console: Console, report: HealthReport, limit: int) -> 
     if not report.unreferenced:
         return
     counts = Counter(u.target.type for u in report.unreferenced)
-    breakdown = ", ".join(f"{n} {plural(t, n)}" for t, n in counts.most_common())
+    breakdown = ", ".join(f"{n} {type_name(t, n)}" for t, n in counts.most_common())
     console.print(f"\n[bold yellow]Unreferenced[/bold yellow] [dim]nothing in the repo calls these: {breakdown}[/dim]")
     for item in _head(report.unreferenced, limit):
         console.print(f"  {label(item.target)} [dim]{escape(item.pack)}[/dim]")
@@ -73,7 +74,7 @@ def _render_unreferenced(console: Console, report: HealthReport, limit: int) -> 
 
 
 def _label_missing(missing: MissingRef) -> str:
-    return f"[bold]{escape(missing.name)}[/bold] [dim]({missing.type.value})[/dim]"
+    return f"[bold]{escape(missing.name)}[/bold] [dim]({type_name(missing.type)})[/dim]"
 
 
 def _referrer_list(missing: MissingRef) -> str:
@@ -88,4 +89,4 @@ def _head(items: list, limit: int) -> list:
 
 def _more(console: Console, total: int, limit: int) -> None:
     if 0 < limit < total:
-        console.print(f"  [dim]… and {total - limit} more (use --limit 0 to list all)[/dim]")
+        console.print(f"  [dim]… and {total - limit} more (use --full to list all)[/dim]")

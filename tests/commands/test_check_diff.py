@@ -55,10 +55,21 @@ def test_diff_text_and_markdown(content_repo):
     assert "Reaches Phishing" in text.output
 
     markdown = _invoke("diff", "HEAD", "--output", "markdown").output
-    assert "| ParseEmailFiles | automation |" in markdown
+    assert "| ParseEmailFiles | script |" in markdown
 
 
 def test_diff_outside_git_explains_the_error():
     result = _invoke("diff", "main")
     assert result.exit_code == 1
     assert "error:" in result.output
+
+
+def test_check_rejects_an_unknown_pack():
+    result = _invoke("check", "--pack", "Phishin")
+    assert result.exit_code == 1
+    assert "Did you mean: Phishing" in result.stderr
+
+
+def test_diff_json_shorthand(content_repo):
+    init_repo(content_repo.parent)
+    assert json.loads(_invoke("diff", "HEAD", "--json").stdout)["changed"] == []

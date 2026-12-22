@@ -86,6 +86,9 @@ def test_title_task_has_no_edges():
         ("Packs/P/IndicatorFields/indicatorfield-x.json", ComponentType.FIELD),
         ("Packs/P/IncidentTypes/incidenttype-x.json", ComponentType.INCIDENT_TYPE),
         ("Packs/P/Lists/L/L.json", ComponentType.LIST),
+        ("Packs/P/Jobs/job-x.json", ComponentType.JOB),
+        ("Packs/P/IndicatorTypes/reputation-x.json", ComponentType.INDICATOR_TYPE),
+        ("preprocessrule-x.json", ComponentType.PREPROCESS_RULE),
         ("playbook-Flat.yml", ComponentType.PLAYBOOK),
         ("mapper-Flat.json", ComponentType.MAPPER),
         ("Packs/P/README.md", None),
@@ -93,7 +96,7 @@ def test_title_task_has_no_edges():
     ],
 )
 def test_type_from_path(path, expected):
-    assert _type_from_path(Path(path)) == expected
+    assert _type_from_path(Path("/Reports/content") / path, Path("/Reports/content")) == expected
 
 
 @pytest.mark.parametrize("name", ["dbotcreated", "incident_dbotcreated", "indicator_sla", "Severity"])
@@ -118,3 +121,12 @@ def test_set_incident_options_are_not_fields():
     }
     written = [e.target_ref for e in _playbook({"1": task}).edges if e.relation == Relation.WRITES_FIELD]
     assert written == ["emailsubject"]
+
+
+def test_set_incident_arguments_left_empty_are_not_writes():
+    task = {
+        "task": {"script": "Builtin|||setIncident", "iscommand": True, "brand": "Builtin"},
+        "scriptarguments": {"emailsubject": {}, "emailfrom": {"simple": "a@example.com"}},
+    }
+    written = [e.target_ref for e in _playbook({"1": task}).edges if e.relation == Relation.WRITES_FIELD]
+    assert written == ["emailfrom"]

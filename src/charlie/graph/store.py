@@ -10,7 +10,7 @@ from pathlib import Path
 from ..core.models import ComponentType
 from .model import Edge, Node, Relation
 
-SCHEMA_VERSION = "2"
+SCHEMA_VERSION = "3"
 
 _SCHEMA = """
 CREATE TABLE meta (
@@ -102,7 +102,13 @@ def connect(db_path: Path) -> Generator[sqlite3.Connection, None, None]:
         conn.close()
 
 
-def write_graph(db_path: Path, nodes: Iterable[Node], edges: Iterable[Edge], root: Path) -> WriteStats:
+def write_graph(
+    db_path: Path,
+    nodes: Iterable[Node],
+    edges: Iterable[Edge],
+    root: Path,
+    meta: dict[str, str] | None = None,
+) -> WriteStats:
     node_list = _merge_nodes(nodes)
     resolver = _AliasIndex(node_list)
     # dict.fromkeys dedupes repeat files of one component; SQLite UNIQUE treats NULL targets as distinct.
@@ -113,7 +119,7 @@ def write_graph(db_path: Path, nodes: Iterable[Node], edges: Iterable[Edge], roo
         conn.executescript(_SCHEMA)
         conn.executemany(
             "INSERT INTO meta (key, value) VALUES (?, ?)",
-            [("schema_version", SCHEMA_VERSION), ("root", str(root))],
+            [("schema_version", SCHEMA_VERSION), ("root", str(root)), *(meta or {}).items()],
         )
         conn.executemany(
             "INSERT INTO nodes (key, type, xsoar_id, name, file_path, pack) VALUES (?, ?, ?, ?, ?, ?)",
@@ -183,9 +189,20 @@ class _AliasIndex:
         base = (edge.source_key, edge.relation.value, edge.target_types[0].value, edge.target_ref)
         tail = (int(edge.builtin), edge.location, edge.context)
         if not keys:
-            return [(*base, None, *tail)]
+            return [] if edge.tentative else [(*base, None, *tail)]
         # A key the edge's own source owns would be a self-loop from alias overlap; drop it.
         return [(*base, key, *tail) for key in sorted(keys) if key != edge.source_key]
+
+
+def read_meta(db_path: Path) -> dict[str, str]:
+    with connect(db_path) as conn:
+        return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")}
+
+
+def count_by_type(db_path: Path) -> dict[ComponentType, int]:
+    with connect(db_path) as conn:
+        rows = conn.execute("SELECT type, COUNT(*) AS n FROM nodes GROUP BY type ORDER BY n DESC, type").fetchall()
+    return {ComponentType(r["type"]): r["n"] for r in rows}
 
 
 def check_schema(db_path: Path) -> None:
@@ -233,6 +250,83 @@ def find_targets(db_path: Path, query: str, component_type: ComponentType | None
             (value.lower() if folded else value, *params[1:]),
         ).fetchall()
     return [Target(r["target_ref"], ComponentType(r["target_type"])) for r in rows]
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    target: Target
+    pack: str
+
+
+def search_names(
+    db_path: Path, query: str, component_type: ComponentType | None = None, pack: str | None = None
+) -> list[SearchHit]:
+    words = query.casefold().split()
+    clauses, params = [], []
+    for word in words:
+        clauses.append("instr(a.folded, ?) > 0")
+        params.append(word)
+    if component_type:
+        clauses.append("n.type = ?")
+        params.append(component_type.value)
+    if pack:
+        clauses.append("lower(n.pack) = lower(?)")
+        params.append(pack)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            f"""SELECT n.key, n.type, n.xsoar_id, n.name, n.pack, MIN(length(a.alias)) AS best
+                FROM aliases a JOIN nodes n ON n.key = a.node_key {where}
+                GROUP BY n.key""",  # noqa: S608
+            params,
+        ).fetchall()
+    # The closer a name's length is to the query, the closer the match; starting with the query wins ties.
+    folded = query.casefold().strip()
+    rows.sort(
+        key=lambda r: (
+            r["name"].casefold() != folded,
+            not r["name"].casefold().startswith(folded),
+            r["best"] if words else 0,
+            r["name"].casefold(),
+            r["type"],
+        )
+    )
+    return [SearchHit(Target(r["name"], ComponentType(r["type"]), r["key"], r["xsoar_id"]), r["pack"]) for r in rows]
+
+
+def list_packs(db_path: Path) -> list[str]:
+    with connect(db_path) as conn:
+        rows = conn.execute("SELECT DISTINCT pack FROM nodes WHERE pack != '' ORDER BY pack COLLATE NOCASE").fetchall()
+    return [r["pack"] for r in rows]
+
+
+@dataclass(frozen=True)
+class PackLink:
+    pack: str
+    components: list[str]
+
+
+def pack_links(db_path: Path, pack: str, needed: bool) -> list[PackLink]:
+    own, other = ("s", "t") if needed else ("t", "s")
+    with connect(db_path) as conn:
+        # A bare command such as "ip" links to every integration that has it, so it needs none of them in particular.
+        rows = conn.execute(
+            f"""WITH specific AS (
+                    SELECT source_key, MIN(target_key) AS target_key FROM edges
+                    WHERE target_key IS NOT NULL AND relation != ?
+                    GROUP BY source_key, relation, target_ref, location
+                    HAVING COUNT(DISTINCT target_key) = 1
+                )
+                SELECT DISTINCT {other}.pack AS pack, t.name AS name
+                FROM specific e JOIN nodes s ON s.key = e.source_key JOIN nodes t ON t.key = e.target_key
+                WHERE {own}.pack = ? AND {other}.pack != ? AND {other}.pack != ''
+                ORDER BY t.name COLLATE NOCASE""",  # noqa: S608
+            (Relation.ASSOCIATED_WITH.value, pack, pack),
+        ).fetchall()
+    by_pack: dict[str, list[str]] = defaultdict(list)
+    for row in rows:
+        by_pack[row["pack"]].append(row["name"])
+    return [PackLink(p, names) for p, names in sorted(by_pack.items(), key=lambda i: (-len(i[1]), i[0].casefold()))]
 
 
 def all_names(db_path: Path, component_type: ComponentType | None = None) -> list[Target]:
@@ -295,6 +389,7 @@ class Link:
     other: Target
     location: str
     builtin: bool
+    reference: str = ""
 
 
 @dataclass(frozen=True)
@@ -320,7 +415,15 @@ class NodeDetails:
 WEAK_RELATIONS = frozenset({Relation.ASSOCIATED_WITH})
 # Classifiers and mappers point at an incident type by name; they are affected when the type itself changes,
 # not when something behind its playbook or layout does.
-DIRECT_ONLY_RELATIONS = frozenset({Relation.CLASSIFIES_TO, Relation.MAPS_TYPE})
+DIRECT_ONLY_RELATIONS = frozenset({
+    Relation.CLASSIFIES_TO,
+    Relation.MAPS_TYPE,
+    Relation.CREATES_TYPE,
+    Relation.QUERIES_TYPE,
+})
+# An integration's default classifier and mapper only matter when it fetches incidents. Its commands do not
+# depend on them, so a chain never runs field -> mapper -> integration -> every playbook using its commands.
+INGESTION_RELATIONS = frozenset({Relation.USES_CLASSIFIER, Relation.USES_MAPPER})
 _IN_CHUNK = 500
 
 
@@ -335,17 +438,28 @@ def walk(
     found: dict[str, tuple[int, str | None, Relation]] = {}
     with connect(db_path) as conn:
         frontier = _first_hop(conn, start, upstream, far, near)
+        expanded: set[str] = set()
         depth = 1
         while frontier and depth <= max_depth:
             next_frontier: list[str] = []
+            frontier.sort(key=lambda row: row[2] == Relation.PROVIDED_BY.value)
             for via, reached, relation in frontier:
                 rel = Relation(relation)
-                if reached == start.key or reached in found or rel in skip:
+                if reached == start.key or rel in skip:
                     continue
                 if depth > 1 and rel in DIRECT_ONLY_RELATIONS:
                     continue
-                found[reached] = (depth, via, rel)
-                next_frontier.append(reached)
+                ingestion = rel in INGESTION_RELATIONS
+                if ingestion and depth > 1 and not upstream:
+                    continue
+                known = found.get(reached)
+                # Naming an integration outranks merely being one of many that provide a command.
+                if known is None or (rel == Relation.USES_INTEGRATION and known[2] == Relation.PROVIDED_BY):
+                    found[reached] = (depth, via, rel)
+                stops_here = ingestion and upstream
+                if not stops_here and reached not in expanded:
+                    expanded.add(reached)
+                    next_frontier.append(reached)
             depth += 1
             frontier = _hop(conn, next_frontier, near, far) if depth <= max_depth else []
         targets = _targets_by_key(conn, list(found))
@@ -402,7 +516,7 @@ def node_details(db_path: Path, target: Target) -> NodeDetails:
         if target.key is None:
             incoming = _links(
                 conn,
-                """SELECT e.relation, n.key, n.type, n.xsoar_id, n.name, e.location, e.builtin
+                """SELECT e.relation, n.key, n.type, n.xsoar_id, n.name, e.location, e.builtin, e.target_ref
                    FROM edges e JOIN nodes n ON n.key = e.source_key
                    WHERE e.target_key IS NULL AND e.target_ref = ? AND e.target_type = ?""",
                 (target.name, target.type.value),
@@ -416,7 +530,7 @@ def node_details(db_path: Path, target: Target) -> NodeDetails:
         ]
         incoming = _links(
             conn,
-            """SELECT e.relation, n.key, n.type, n.xsoar_id, n.name, e.location, e.builtin
+            """SELECT e.relation, n.key, n.type, n.xsoar_id, n.name, e.location, e.builtin, e.target_ref
                FROM edges e JOIN nodes n ON n.key = e.source_key
                WHERE e.target_key = ?""",
             (target.key,),
@@ -424,7 +538,8 @@ def node_details(db_path: Path, target: Target) -> NodeDetails:
         outgoing = _links(
             conn,
             """SELECT e.relation, n.key, COALESCE(n.type, e.target_type) AS type, COALESCE(n.xsoar_id, '') AS xsoar_id,
-                      COALESCE(n.name, e.target_ref) AS name, e.location, e.builtin
+                      COALESCE(n.name, e.target_ref) AS name, e.location, e.builtin,
+                      e.target_ref
                FROM edges e LEFT JOIN nodes n ON n.key = e.target_key
                WHERE e.source_key = ?""",
             (target.key,),
@@ -440,6 +555,7 @@ def _links(conn: sqlite3.Connection, query: str, params: tuple) -> list[Link]:
             other=Target(r["name"], ComponentType(r["type"]), r["key"], r["xsoar_id"]),
             location=r["location"],
             builtin=bool(r["builtin"]),
+            reference=r["target_ref"],
         )
         for r in conn.execute(query, params)
     ]

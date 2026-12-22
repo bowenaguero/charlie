@@ -9,9 +9,10 @@ from rich.console import Console
 from rich.markup import escape
 
 from ..core.models import ComponentType
+from ..core.vocabulary import type_name
 from ..graph.store import Reach
 from ..services.changes import ChangeImpact
-from .report import label, name_list, plural, target_json
+from .report import label, name_list, target_json
 
 
 def render_diff(console: Console, impact: ChangeImpact) -> None:
@@ -34,7 +35,7 @@ def render_diff(console: Console, impact: ChangeImpact) -> None:
     if impact.stale:
         console.print(
             f"\n[yellow]{len(impact.stale)} changed files are newer than the index.[/yellow] "
-            "Run [bold]charlie reindex[/bold] for up-to-date results."
+            "Run [bold]charlie index[/bold] for up-to-date results."
         )
 
 
@@ -68,7 +69,7 @@ def diff_markdown(impact: ChangeImpact) -> str:
     lines += ["| Changed | Type | Dependents | Incident types reached |", "|---|---|---:|---|"]
     for c in impact.components:
         lines.append(
-            f"| {_md(c.target.name)} | {c.target.type.value} | {len(c.dependents)} | {_md(_entry_names(c.dependents))} |"
+            f"| {_md(c.target.name)} | {type_name(c.target.type)} | {len(c.dependents)} | {_md(_entry_names(c.dependents))} |"
         )
     affected = impact.affected
     lines += ["", f"**{len(affected)}** components are affected in total."]
@@ -94,7 +95,7 @@ def _impact_line(reaches: list[Reach]) -> str:
     if not reaches:
         return "[dim]nothing depends on it[/dim]"
     counts = Counter(r.target.type for r in reaches)
-    breakdown = ", ".join(f"{n} {plural(t, n)}" for t, n in counts.most_common())
+    breakdown = ", ".join(f"{n} {type_name(t, n)}" for t, n in counts.most_common())
     noun = "dependent" if len(reaches) == 1 else "dependents"
     line = f"[bold]{len(reaches)}[/bold] {noun}: {breakdown}"
     incident_types = sorted(r.target.name for r in reaches if r.target.type == ComponentType.INCIDENT_TYPE)

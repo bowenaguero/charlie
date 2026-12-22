@@ -32,7 +32,7 @@ def _field_edge(source_key: str, field_id: str, location: str) -> Edge:
     return Edge(
         source_key,
         Relation.SHOWS_FIELD,
-        (ComponentType.FIELD,),
+        (ComponentType.FIELD, ComponentType.GENERIC_FIELD),
         field_id,
         location,
         builtin=is_builtin_field(bare),

@@ -5,7 +5,7 @@ from typing import Any
 from ...core.models import ComponentType
 from ..loader import ContentFile
 from ..model import Edge, Extraction, Relation, make_node
-from .common import text
+from .common import is_builtin_field, text
 
 # Mapper entry that applies to every incident type rather than naming one.
 _ALL_TYPES_KEY = "dbot_classification_incident_type_all"
@@ -55,7 +55,15 @@ def extract_mapper(source: ContentFile) -> Extraction:
             for field_name in _internal_mapping(entry):
                 fields.setdefault(field_name, f"mapping.{incident_type}.internalMapping")
     result.edges.extend(
-        Edge(node.key, Relation.MAPS_FIELD, (ComponentType.FIELD,), name, location) for name, location in fields.items()
+        Edge(
+            node.key,
+            Relation.MAPS_FIELD,
+            (ComponentType.FIELD,),
+            name,
+            location,
+            builtin=is_builtin_field(name),
+        )
+        for name, location in fields.items()
     )
     return result
 

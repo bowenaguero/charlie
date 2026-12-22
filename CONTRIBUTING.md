@@ -1,4 +1,4 @@
-# Contributing to `medivh`
+# Contributing to `charlie`
 
 Contributions are welcome, and they are greatly appreciated!
 Every little bit helps, and credit will always be given.
@@ -9,7 +9,7 @@ You can contribute in many ways:
 
 ## Report Bugs
 
-Report bugs at https://github.com/bowenaguero/medivh/issues
+Report bugs at https://github.com/bowenaguero/charlie/issues
 
 If you are reporting a bug, please include:
 
@@ -29,11 +29,11 @@ Anything tagged with "enhancement" and "help wanted" is open to whoever wants to
 
 ## Write Documentation
 
-medivh could always use more documentation, whether as part of the official docs, in docstrings, or even on the web in blog posts, articles, and such.
+charlie could always use more documentation, whether as part of the official docs, in docstrings, or even on the web in blog posts, articles, and such.
 
 ## Submit Feedback
 
-The best way to send feedback is to file an issue at https://github.com/bowenaguero/medivh/issues.
+The best way to send feedback is to file an issue at https://github.com/bowenaguero/charlie/issues.
 
 If you are proposing a new feature:
 
@@ -44,22 +44,22 @@ If you are proposing a new feature:
 
 # Get Started!
 
-Ready to contribute? Here's how to set up `medivh` for local development.
+Ready to contribute? Here's how to set up `charlie` for local development.
 Please note this documentation assumes you already have `uv` and `Git` installed and ready to go.
 
-1. Fork the `medivh` repo on GitHub.
+1. Fork the `charlie` repo on GitHub.
 
 2. Clone your fork locally:
 
 ```bash
 cd <directory_in_which_repo_should_be_created>
-git clone git@github.com:YOUR_NAME/medivh.git
+git clone git@github.com:YOUR_NAME/charlie.git
 ```
 
 3. Now we need to install the environment. Navigate into the directory
 
 ```bash
-cd medivh
+cd charlie
 ```
 
 Then, install and activate the environment with:
@@ -96,7 +96,7 @@ Now, validate that all unit tests are passing:
 make test
 ```
 
-9. Before raising a pull request you should also run tox.
+8. Before raising a pull request you should also run tox.
    This will run the tests across different versions of Python:
 
 ```bash
@@ -106,7 +106,7 @@ tox
 This requires you to have multiple versions of python installed.
 This step is also triggered in the CI/CD pipeline, so you could also choose to skip this step locally.
 
-10. Commit your changes and push your branch to GitHub:
+9. Commit your changes and push your branch to GitHub:
 
 ```bash
 git add .
@@ -114,7 +114,7 @@ git commit -m "Your detailed description of your changes."
 git push origin name-of-your-bugfix-or-feature
 ```
 
-11. Submit a pull request through the GitHub website.
+10. Submit a pull request through the GitHub website.
 
 # Pull Request Guidelines
 

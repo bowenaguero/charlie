@@ -46,16 +46,13 @@ def test_uses_lists_dependencies():
     assert {r["key"] for r in payload["results"]} == {
         "integration-command:Gmail/url",
         "integration:Gmail",
-        "classifier:Gmail - Classifier",
-        "mapper:Gmail-mapper",
-        "field:incident_emailsubject",
     }
 
 
 def test_ambiguous_name_suggests_the_same_command():
     result = _invoke("impact", "send-mail")
     assert result.exit_code == 1
-    assert 'charlie impact "Gmail|||send-mail" --type integration-command' in result.output
+    assert "charlie impact 'Gmail|||send-mail' --type command" in result.output
 
 
 def test_show_component():

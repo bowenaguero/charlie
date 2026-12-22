@@ -39,6 +39,8 @@ BUILTIN_FIELDS = frozenset({
     "dbotMirrorId",
     "dbotMirrorDirection",
     "dbotMirrorInstance",
+    "dbotMirrorTags",
+    "dbotMirrorLastSync",
     "isPlayground",
     "runStatus",
     "rawJSON",
