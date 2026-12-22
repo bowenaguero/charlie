@@ -61,9 +61,9 @@ def build_index(root: Path, db_path: Path) -> IndexStats:
     if not nodes:
         raise EmptyContentError(str(root))
 
-    # Build into a sibling file so a failed run never leaves a half-written index behind.
-    # The process id keeps parallel charlie runs from writing to the same file.
-    staging = db_path.with_suffix(f".{os.getpid()}.building")
+    # Build into a sibling file so a failed run never leaves a half-written index behind. The process id keeps
+    # two runs at the same time from writing into each other's file; the last to finish wins.
+    staging = db_path.with_suffix(f".building-{os.getpid()}")
     db_path.parent.mkdir(parents=True, exist_ok=True)
     meta = {
         "fingerprint": content_fingerprint,

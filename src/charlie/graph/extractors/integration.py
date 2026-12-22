@@ -79,5 +79,5 @@ def _default_links(source_key: str, data: dict[str, Any]) -> list[Edge]:
     return [
         Edge(source_key, relation, (target_type,), text(data.get(key)), key)
         for key, relation, target_type in _DEFAULT_LINKS
-        if text(data.get(key))
+        if text(data.get(key)) not in ("", "null")
     ]

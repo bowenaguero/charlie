@@ -1,8 +1,7 @@
-# Shared look for every recording. Run tapes from the repo root: vhs docs/tapes/impact.tape
+# Shared look for every recording. Each tape sets its own Height first, because VHS ignores Set after Env. Run tapes from the repo root: vhs docs/tapes/impact.tape
 Set Shell "bash"
 Set FontSize 16
 Set Width 1300
-Set Height 720
 Set Padding 24
 Set Theme "Catppuccin Mocha"
 Set TypingSpeed 45ms

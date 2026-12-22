@@ -35,5 +35,9 @@ def test_full_trees_show_everything():
 
 
 def test_hidden_count_includes_what_sits_below_a_hidden_line():
-    reaches = [*(_reach(n) for n in range(10)), _reach(50, depth=2, via="playbook:P9")]
-    assert "3 more not shown" in _render(reaches, full=False)
+    reaches = [*(_reach(n) for n in range(60)), _reach(99, depth=2, via="playbook:P9")]
+    assert "53 more not shown" in _render(reaches, full=False)
+
+
+def test_trees_that_fit_the_screen_are_never_shortened():
+    assert "not shown" not in _render([_reach(n) for n in range(20)], full=False)

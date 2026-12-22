@@ -21,6 +21,8 @@ _TYPE_STYLES: dict[ComponentType, str] = {
     ComponentType.INCIDENT_TYPE: "bold red",
 }
 _TYPE_ORDER = {component_type: position for position, component_type in enumerate(ComponentType)}
+# "runs script X" already says what X is. A "calls" reference can be a script or a command, so it keeps the type.
+_NAMES_ITS_TARGET = frozenset(Relation) - {Relation.CALLS, Relation.PROVIDED_BY, Relation.ASSOCIATED_WITH}
 _CALL_RELATIONS = (Relation.RUNS_COMMAND, Relation.CALLS)
 
 # In a terminal, a tree longer than a screen or two hides the summary above it.
@@ -34,10 +36,11 @@ def type_style(component_type: ComponentType) -> str:
     return _TYPE_STYLES.get(component_type, "default")
 
 
-def label(target: Target) -> str:
+def label(target: Target, with_type: bool = True) -> str:
     name = target.xsoar_id if target.type == ComponentType.INTEGRATION_COMMAND and target.xsoar_id else target.name
     style = type_style(target.type)
-    return f"[{style}]{escape(name)}[/{style}] [dim]({type_name(target.type)})[/dim]"
+    kind = f" [dim]({type_name(target.type)})[/dim]" if with_type else ""
+    return f"[{style}]{escape(name)}[/{style}]{kind}"
 
 
 @dataclass
@@ -108,7 +111,8 @@ def summarize(start: Target, branches: list[_Branch], upstream: bool) -> list[st
         lead = f"[bold]{total}[/bold] {noun} {'depends' if total == 1 else 'depend'} on {label(start)}"
     else:
         lead = f"{label(start)} uses [bold]{total}[/bold] {noun}"
-    lines = [f"{lead}, {len(branches)} directly: {breakdown}."]
+    direct = "all" if len(branches) == total else len(branches)
+    lines = [f"{lead}, {direct} directly: {breakdown}."]
 
     entry_types = (ComponentType.INCIDENT_TYPE, ComponentType.INTEGRATION) if upstream else (ComponentType.INTEGRATION,)
     for entry_type in entry_types:
@@ -131,7 +135,8 @@ def render_walk(console: Console, start: Target, reaches: list[Reach], upstream:
         return
 
     tree = Tree(label(start), guide_style="dim")
-    hidden = _grow(tree, branches, upstream, None if full else _MAX_TREE_LINES)
+    fits = len(_flatten(branches)) <= _MAX_TREE_LINES
+    hidden = _grow(tree, branches, upstream, None if full or fits else _MAX_TREE_LINES)
     console.print()
     console.print(tree)
     if hidden:
@@ -177,11 +182,9 @@ def _sample(siblings: list[_Branch], room: int) -> list[_Branch]:
 def _branch_label(branch: _Branch, upstream: bool) -> str:
     target = branch.reach.target
     if branch.providers > 1:
-        name = (
-            f"[yellow]{escape(target.name)}[/yellow] [dim](command, from any of {branch.providers} integrations)[/dim]"
-        )
+        name = f"[yellow]{escape(target.name)}[/yellow] [dim](from any of {branch.providers} integrations)[/dim]"
     else:
-        name = label(target)
+        name = label(target, with_type=upstream or branch.reach.relation not in _NAMES_ITS_TARGET)
     relation = f"[dim italic]{relation_text(branch.reach.relation)}[/dim italic]"
     # The relation always reads from the component that holds the reference to the one it points at.
     return f"{name} [dim]·[/dim] {relation}" if upstream else f"{relation} [dim]·[/dim] {name}"
@@ -226,7 +229,7 @@ def _render_links(console: Console, title: str, links: list[Link], locations: bo
         console.print(f"  [dim italic]{relation_text(relation)}[/dim italic]")
         shown = list(group.values()) if full else list(group.values())[:_MAX_LINKS]
         for same in shown:
-            console.print(f"    {_link_label(same)}")
+            console.print(f"    {_link_label(same, with_type=incoming or relation not in _NAMES_ITS_TARGET)}")
             if locations:
                 for location in dict.fromkeys(link.location for link in same if link.location):
                     console.print(f"      [dim]{escape(location)}[/dim]")
@@ -244,15 +247,15 @@ def _link_identity(link: Link, incoming: bool) -> str:
     return link.other.key or link.other.name
 
 
-def _link_label(links: list[Link]) -> str:
+def _link_label(links: list[Link], with_type: bool) -> str:
     first = links[0]
     providers = len({link.other.key for link in links})
     if providers > 1:
-        name = first.other.name
-        return f"[yellow]{escape(name)}[/yellow] [dim](command, from any of {providers} integrations)[/dim]"
-    if first.builtin and not first.other.key:
-        return f"{label(first.other)} [dim](built-in)[/dim]"
-    return label(first.other) if first.other.key else f"{label(first.other)} [dim](not in this repo)[/dim]"
+        return f"[yellow]{escape(first.other.name)}[/yellow] [dim](from any of {providers} integrations)[/dim]"
+    name = label(first.other, with_type)
+    if first.other.key:
+        return name
+    return f"{name} [dim]({'built-in' if first.builtin else 'not in this repo'})[/dim]"
 
 
 def relation_text(relation: Relation) -> str:

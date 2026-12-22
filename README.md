@@ -1,78 +1,93 @@
 # charlie
 
-Map Cortex XSOAR content pack dependencies from the CLI.
+See what depends on what in your Cortex XSOAR content.
 
 ![Charlie](/images/charlie.webp)
 
-## Background
+Charlie answers three questions about a Cortex XSOAR content repo from your terminal: what breaks if I change this, what does this rely on, and what is broken or unused?
 
-XSOAR content packs are deeply interconnected — automations, integrations, fields, layouts, classifiers, and incident types can all be referenced by other components across dozens of packs. Understanding the full blast radius of a change is painful without tooling.
-
-Charlie indexes your content repository into a local SQLite database and maps those relationships. Given any component, it tells you what depends on it — and renders the result as a tree, an interactive HTML graph, or a DOT file for downstream tooling.
-
-## Prereqs
-
-- Install uv from [https://docs.astral.sh/uv/getting-started/installation/](https://docs.astral.sh/uv/getting-started/installation/)
-- Access to a Cortex XSOAR content repository (git URL) or a live XSOAR instance
-- Optional: [ripgrep](https://github.com/BurntSushi/ripgrep#installation) for `--text` searches
-- Optional: [demisto-sdk](https://github.com/demisto/demisto-sdk) when downloading content from a live instance
+![charlie impact](docs/images/impact.gif)
 
 ## Install
 
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/).
+
 ```bash
 uv tool install git+https://github.com/bowenaguero/charlie
+charlie --install-completion    # optional: complete commands and component names with Tab
 ```
 
-## Setup
+## Set up
 
-If you already have the content on disk, point Charlie at it:
+Point Charlie at content you already have. A content repo, a `Packs/` folder and a `demisto-sdk` download all work:
 
 ```bash
-charlie index ~/src/content        # a content repo, a Packs/ folder, or a demisto-sdk download
+charlie index ~/src/content
 ```
 
 ![charlie index](docs/images/index.gif)
 
-Or let Charlie fetch it. `setup` clones your content repo (or downloads custom content from a live XSOAR instance) and indexes it:
+Or let Charlie fetch it. Run `charlie setup` to be asked, or name the source:
 
 ```bash
-charlie setup
+charlie setup https://github.com/acme/content.git   # clones it
+charlie setup xsoar                                 # downloads custom content from a live server
 ```
 
-## Usage
+Downloading from a server needs [demisto-sdk](https://github.com/demisto/demisto-sdk) and the `DEMISTO_BASE_URL` and `DEMISTO_API_KEY` environment variables, plus `XSIAM_AUTH_ID` on XSOAR 8. Add `--insecure` if the server has a self-signed certificate; Charlie remembers it for later downloads.
 
-Ask a question about any component by name. Names are matched case-insensitively against ids, display names and cliNames. `--type` is only needed when a name exists as more than one type, and Charlie tells you when that happens. If nothing matches, it suggests close names.
+`charlie status` shows what is indexed, where it came from and whether it is up to date.
+
+## Use
+
+| Question | Command |
+|---|---|
+| What breaks if I change this? | `charlie impact NAME` |
+| What does this rely on? | `charlie uses NAME` |
+| Where is this, and what is linked to it? | `charlie show NAME` |
+| What does my branch affect? | `charlie diff origin/main` |
+| What is broken or unused? | `charlie check` |
+| What is it called again? | `charlie search WORDS` |
+| Which packs does this pack need? | `charlie pack NAME` |
+
+### Ask about a component
 
 ```bash
-# What breaks if I change this? Everything that depends on it, through any number of hops
-charlie impact "Gmail|||send-mail"
-charlie impact emailsubject --depth 2
-
-# What does this rely on?
+charlie impact emailsubject             # everything that depends on it, through any number of hops
+charlie impact emailsubject --depth 1   # only what refers to it directly
 charlie uses "Phishing - Generic v3"
-
-# One component: where it lives, what uses it and what it uses
-charlie show "Email Subject"
-
-# Any of the above as JSON, for scripts and CI
-charlie impact SetIncidentSeverity --json
+charlie show "Email Subject" --locations   # with the task or key where each reference is
 ```
 
-`impact` starts with a one-line summary (how many playbooks, scripts and so on, and which incident types end up affected), then prints the chain as a tree so you can see how each component is reached.
-
-![charlie impact](docs/images/impact.gif)
-
-`uses` walks the other way, from a component down to everything it relies on:
+`impact` and `uses` start with a summary, then show how each component is reached. `uses` reads the other way, from a component down to everything it needs:
 
 ![charlie uses](docs/images/uses.gif)
 
-`show` gives one component's details and its direct links in both directions:
+`show` lists the direct links in both directions:
 
 ![charlie show](docs/images/show.gif)
 
-When a name is ambiguous Charlie prints the exact command for each match, and when nothing matches it suggests close names:
+Names can be an id, a display name or a cliName, in any case. A command that several integrations share is written `Brand|||command`. If you leave the name out, mistype it, or it matches more than one component, Charlie lets you pick:
 
-![name lookup](docs/images/names.gif)
+![picking a component](docs/images/names.gif)
+
+`--type` narrows a name down without asking, for example `--type script`.
+
+### Look around
+
+```bash
+charlie search email --type field
+charlie search "original email" --pack Phishing
+charlie pack Phishing
+```
+
+![charlie search](docs/images/search.gif)
+
+![charlie pack](docs/images/pack.gif)
+
+### Use it in scripts
+
+In a terminal, long results are shortened, and `--full` shows everything. When you pipe or redirect the output, it is always complete, has no colors and keeps one component per line, so `grep` works. `search` prints tab-separated name, type and pack. Errors go to stderr. `impact`, `uses`, `show`, `check` and `diff` take `--json`.
 
 ### Review a change
 
@@ -99,20 +114,6 @@ charlie check --json
 
 ![charlie check](docs/images/check.gif)
 
-### Reference-level detail
-
-`scan` lists every direct reference with its file location, and can export a graph:
-
-```bash
-charlie scan --target MyAutomation
-charlie scan --target MyAutomation --text           # also raw text matches (needs ripgrep; noisy)
-charlie scan --target MyAutomation --output html    # interactive graph in the browser
-charlie scan --target MyAutomation --output dot     # DOT file for Graphviz
-charlie search                                      # pick a component interactively, then scan it
-```
-
-![charlie scan](docs/images/scan.gif)
-
 ## AI coding agents
 
 Charlie works with Claude Code, Codex, Cursor and other coding agents. Install the skill in your content repo and the agent will check dependencies before it changes something:
@@ -135,9 +136,11 @@ charlie index --pull     # git pull, or download from XSOAR again, then rebuild
 
 ## How it works
 
-Charlie reads every playbook, script, integration, field, layout, incident type, classifier, mapper and list, and records each reference between them: sub-playbooks, scripts and commands a task runs, fields read in conditions, inputs and `${incident.*}` expressions, fields written by `setIncident`, lists, `executeCommand` calls in script code, layouts' fields and scripts, and more. Each reference is linked to the component it points at, whichever identifier it uses (id, name, cliName or `Brand|||command`).
+Charlie reads every component in the [table below](#component-types) and records each reference between them: sub-playbooks, scripts and commands a task runs, fields read in conditions, inputs and `${incident.*}` expressions, fields written by `setIncident`, lists, `executeCommand` calls in script code, fields and scripts in layouts, scripts behind widgets, playbooks started by jobs, and more. Each reference is linked to the component it points at, whichever identifier it uses (id, name, cliName or `Brand|||command`).
 
-References to platform built-ins (such as `setIncident` or the `severity` field) are kept but flagged as built-in. References to content that isn't in the repo are kept too, so you can still search for them. Test playbooks and release notes are skipped.
+References to platform built-ins (such as `setIncident` or the `severity` field) are kept but flagged as built-in. References to content that isn't in the repo are kept too, so you can still search for them. Test playbooks and release notes are skipped. Files that are not valid YAML or JSON are skipped too, and `index` and `status` name them.
+
+An integration's default mapper and classifier only matter when it fetches incidents, so `impact` stops there: changing a field does not count as affecting every playbook that sends mail through an integration whose mapper fills that field.
 
 ## Recording the demos
 
@@ -149,17 +152,27 @@ git -C demo/content sparse-checkout set Packs/Phishing Packs/Gmail Packs/CommonP
 make demos    # needs vhs, ttyd and ffmpeg on PATH
 ```
 
-## Component Types
+## Component types
 
-| Type | Value | Description |
+`--type` takes the first column, in singular or plural. JSON output uses the second.
+
+| Type | In JSON | What it is |
 |---|---|---|
-| Playbook | `playbook` | XSOAR playbook (referenced as a sub-playbook) |
-| Automation | `automation` | Script/automation not tied to an integration |
-| Integration command | `integration-command` | Command exposed by an integration (`Brand\|\|\|cmd` or `cmd`) |
-| Integration | `integration` | Integration/connector (brand-level reference) |
-| Field | `field` | Incident or indicator field (reads and writes) |
-| Layout | `layout` | Incident layout definition |
-| List | `list` | XSOAR list |
-| Classifier | `classifier` | Incoming classifier |
-| Mapper | `mapper` | Incoming or outgoing mapper |
-| Incident type | `incidenttype` | Incident type definition |
+| `playbook` | `playbook` | Playbook or sub-playbook |
+| `script` | `automation` | Automation script |
+| `command` | `integration-command` | Command of an integration (`Brand\|\|\|command`) |
+| `integration` | `integration` | Integration |
+| `field` | `field` | Incident or indicator field |
+| `layout` | `layout` | Incident or indicator layout |
+| `list` | `list` | XSOAR list |
+| `classifier` | `classifier` | Classifier |
+| `mapper` | `mapper` | Incoming or outgoing mapper |
+| `incident-type` | `incidenttype` | Incident type |
+| `indicator-type` | `indicatortype` | Indicator type, with its reputation and formatting scripts |
+| `generic-field`, `generic-type` | `genericfield`, `generictype` | Fields and types of custom objects such as threat intel reports |
+| `job` | `job` | Scheduled job |
+| `pre-process-rule` | `preprocessrule` | Pre-process rule |
+| `dashboard`, `widget`, `report` | same | Dashboards, widgets and reports, with their scripts and queries |
+| `trigger`, `layout-rule` | `trigger`, `layoutrule` | XSIAM playbook triggers and layout rules |
+
+Not read yet: correlation, parsing and modeling rules, wizards, and playbook or script names built at run time.
