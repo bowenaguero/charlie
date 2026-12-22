@@ -10,12 +10,14 @@ Charlie answers three questions about a Cortex XSOAR content repo from your term
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/getting-started/installation/).
+You need Python 3.10 or newer. The package is called `charlie-xsoar`, and the command is `charlie`:
 
 ```bash
-uv tool install git+https://github.com/bowenaguero/charlie
+pip install charlie-xsoar       # or: uv tool install charlie-xsoar, or pipx install charlie-xsoar
 charlie --install-completion    # optional: complete commands and component names with Tab
 ```
+
+If you installed Charlie from GitHub before it was on PyPI, remove that copy first with `uv tool uninstall charlie`. Your setup and index are kept.
 
 ## Set up
 

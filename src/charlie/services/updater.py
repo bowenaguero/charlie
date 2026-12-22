@@ -2,18 +2,29 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import time
 import urllib.request
+from pathlib import Path
 
 from rich.console import Console
 
-from .. import __version__
+from .. import DISTRIBUTION, __version__
 from ..core.config import Config
 
 _GITHUB_RELEASES_URL = "https://api.github.com/repos/bowenaguero/charlie/releases/latest"
 _CACHE_KEY = "update_check"
 _CACHE_TTL_SECONDS = 86_400
 _TAG_RE = re.compile(r"v?(\d+\.\d+\.\d+)")
+
+
+def upgrade_command() -> str:
+    environment = Path(sys.prefix)
+    if (environment / "uv-receipt.toml").exists():
+        return f"uv tool upgrade {DISTRIBUTION}"
+    if (environment / "pipx_metadata.json").exists():
+        return f"pipx upgrade {DISTRIBUTION}"
+    return f"pip install --upgrade {DISTRIBUTION}"
 
 
 class UpdateChecker:
@@ -28,7 +39,7 @@ class UpdateChecker:
                 self._console.print(
                     f"\n[dim]A new version of charlie is available: [bold]{latest}[/bold] "
                     f"(current: {__version__}). "
-                    "Run [cyan]uv tool upgrade charlie[/cyan] to update.[/dim]\n"
+                    f"Run [cyan]{upgrade_command()}[/cyan] to update.[/dim]\n"
                 )
         except Exception:  # noqa: S110
             pass

@@ -5,7 +5,7 @@ Agents use Charlie the same way people do, through the CLI, with two additions: 
 ## Setup
 
 ```bash
-uv tool install git+https://github.com/bowenaguero/charlie
+pip install charlie-xsoar
 cd ~/src/content
 charlie skill             # Claude Code: writes .claude/skills/charlie/SKILL.md
 charlie skill --agents    # Codex, Cursor, Copilot and others: writes .agents/skills/charlie/SKILL.md

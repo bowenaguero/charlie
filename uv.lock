@@ -35,7 +35,7 @@ wheels = [
 ]
 
 [[package]]
-name = "charlie"
+name = "charlie-xsoar"
 version = "0.2.0"
 source = { editable = "." }
 dependencies = [
