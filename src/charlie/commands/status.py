@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 
@@ -25,7 +26,7 @@ def status() -> None:
     root = Path(meta["root"])
 
     source = _SOURCES.get(cfg.get_content_source(), cfg.get_content_source())
-    url = f": {cfg.get_repo_url()}" if cfg.get_content_source() == "git" else ""
+    url = f": {_without_credentials(cfg.get_repo_url() or '')}" if cfg.get_content_source() == "git" else ""
     for title, value in (
         ("Content", f"[bold]{escape(str(root))}[/bold] [dim]({source}{escape(url)})[/dim]"),
         ("Indexed", f"{_ago(float(meta['indexed_at']))}, {_freshness(root, meta['fingerprint'])}"),
@@ -41,6 +42,10 @@ def status() -> None:
     if unreadable:
         out.print()
         warn_unreadable(unreadable, root)
+
+
+def _without_credentials(url: str) -> str:
+    return re.sub(r"(?<=://)[^/@]+@", "", url)
 
 
 def _freshness(root: Path, indexed: str) -> str:

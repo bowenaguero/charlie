@@ -12,7 +12,7 @@ from ..graph.store import search_names
 from ..utils.console import fail, out
 from ..utils.report import type_style
 from .options import TypeOpt, complete_pack
-from .targeting import display_name, require_index, resolve_pack
+from .targeting import display_name, distinct_names, require_index, resolve_pack
 
 _TERMINAL_LIMIT = 30
 
@@ -45,11 +45,9 @@ def search(
     table = Table(box=None, pad_edge=False, header_style="dim")
     for column in ("Name", "Type", "Pack"):
         table.add_column(column, overflow="fold")
-    for hit in shown:
+    for name, hit in zip(distinct_names([h.target for h in shown]), shown, strict=True):
         style = type_style(hit.target.type)
-        table.add_row(
-            f"[{style}]{escape(display_name(hit.target))}[/{style}]", type_name(hit.target.type), escape(hit.pack)
-        )
+        table.add_row(f"[{style}]{escape(name)}[/{style}]", type_name(hit.target.type), escape(hit.pack))
     out.print(table)
     if len(shown) < len(hits):
         out.print(f"\n[dim]{len(hits) - len(shown)} more. Add words to narrow it down, or --full to see all.[/dim]")

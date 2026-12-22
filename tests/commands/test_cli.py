@@ -75,6 +75,16 @@ def test_type_accepts_everyday_names(spelling):
     assert _invoke("show", "ParseEmailFiles", "--type", spelling).exit_code == 0
 
 
+def test_type_filters_results():
+    rows = [line.split("\t")[1] for line in _invoke("search", "email", "--type", "field").stdout.splitlines()]
+    assert set(rows) == {"field"}
+
+
+def test_type_settles_an_ambiguous_name():
+    assert _invoke("show", "Phishing Layout", "--type", "field").exit_code == 1
+    assert json.loads(_invoke("show", "Phishing", "--type", "incident-type", "--json").stdout)["type"] == "incidenttype"
+
+
 def test_unknown_type_lists_the_choices():
     result = _invoke("show", "x", "--type", "banana")
     assert result.exit_code == 2
@@ -116,6 +126,14 @@ def test_status(content_repo):
     assert "up to date" in out
     (content_repo / "Phishing" / "Playbooks" / "new.yml").write_text("id: new")
     assert "changed since" in _invoke("status").stdout
+
+
+def test_status_hides_credentials_in_the_repo_url():
+    Config().set_repo_url("https://me:secret@example.com/content.git")
+    Config().set_content_source("git")
+    out = _invoke("status").stdout
+    assert "https://example.com/content.git" in out
+    assert "secret" not in out
 
 
 def test_indexing_an_empty_folder_changes_nothing(tmp_path):
@@ -176,6 +194,11 @@ def test_setup_rejects_something_that_is_not_a_source():
 def test_completion():
     assert complete_type("inc") == ["incident-type"]
     assert complete_name("enrich") == ["Enrich Indicators"]
+
+
+def test_bash_completion_quotes_names_with_spaces(monkeypatch):
+    monkeypatch.setenv("_CHARLIE_COMPLETE", "complete_bash")
+    assert complete_name("enrich") == ["'Enrich Indicators'"]
 
 
 def test_completion_without_an_index_is_quiet(no_index):

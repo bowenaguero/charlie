@@ -113,7 +113,8 @@ def summarize(start: Target, branches: list[_Branch], upstream: bool) -> list[st
         lead = f"[bold]{total}[/bold] {noun} {'depends' if total == 1 else 'depend'} on {label(start)}"
     else:
         lead = f"{label(start)} uses [bold]{total}[/bold] {noun}"
-    lines = [f"{lead}, {len(branches)} directly: {breakdown}."]
+    direct = "all" if len(branches) == total else len(branches)
+    lines = [f"{lead}, {direct} directly: {breakdown}."]
 
     entry_types = (ComponentType.INCIDENT_TYPE, ComponentType.INTEGRATION) if upstream else (ComponentType.INTEGRATION,)
     for entry_type in entry_types:

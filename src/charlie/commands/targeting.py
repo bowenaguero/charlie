@@ -3,6 +3,7 @@ from __future__ import annotations
 import difflib
 import logging
 import shlex
+from collections import Counter
 from pathlib import Path
 from typing import NoReturn
 
@@ -69,6 +70,14 @@ def display_name(target: Target) -> str:
     return target.name
 
 
+def distinct_names(targets: list[Target]) -> list[str]:
+    # An incident field and an indicator field can share a name; only their ids tell them apart.
+    seen = Counter((display_name(t), t.type) for t in targets)
+    return [
+        f"{display_name(t)} [{t.xsoar_id}]" if seen[display_name(t), t.type] > 1 else display_name(t) for t in targets
+    ]
+
+
 def _browse(component_type: ComponentType | None, db_path: Path, command: str) -> Target:
     if not is_interactive():
         fail(f"{command} needs a component name.", f'For example: charlie {command} "Email Subject"')
@@ -90,7 +99,11 @@ def _pick(message: str, targets: list[Target]) -> Target:
     from InquirerPy.base.control import Choice
 
     # Positions rather than targets, because InquirerPy turns dataclass values into dicts.
-    choices = [Choice(value=i, name=f"{display_name(t)}  ({type_name(t.type)})") for i, t in enumerate(targets)]
+    names = distinct_names(targets)
+    choices = [
+        Choice(value=i, name=f"{name}  ({type_name(t.type)})")
+        for i, (name, t) in enumerate(zip(names, targets, strict=True))
+    ]
     picked = inquirer.fuzzy(
         message=message, choices=choices, max_height="50%", instruction="(type to filter)"
     ).execute()
