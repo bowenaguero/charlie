@@ -105,6 +105,14 @@ class Config:
         data["xsoar_insecure"] = insecure
         self.save(data)
 
+    def get_downloaded_at(self) -> float | None:
+        return self.load().get("xsoar_downloaded_at")
+
+    def set_downloaded_at(self, timestamp: float) -> None:
+        data = self.load()
+        data["xsoar_downloaded_at"] = timestamp
+        self.save(data)
+
     def set_local_path(self, path: Path) -> None:
         data = self.load()
         data["content_source"] = "local"

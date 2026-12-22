@@ -10,7 +10,8 @@ from ..core.config import Config
 from ..core.vocabulary import type_name
 from ..graph.loader import fingerprint
 from ..graph.store import count_by_type, read_meta
-from ..utils.console import out
+from ..services.remote import RemoteState, RemoteStatus, check_remote
+from ..utils.console import err, out
 from .index import warn_unreadable
 from .targeting import require_index
 
@@ -27,9 +28,11 @@ def status() -> None:
 
     source = _SOURCES.get(cfg.get_content_source(), cfg.get_content_source())
     url = f": {_without_credentials(cfg.get_repo_url() or '')}" if cfg.get_content_source() == "git" else ""
+    remote = _remote_line(cfg)
     for title, value in (
         ("Content", f"[bold]{escape(str(root))}[/bold] [dim]({source}{escape(url)})[/dim]"),
         ("Indexed", f"{_ago(float(meta['indexed_at']))}, {_freshness(root, meta['fingerprint'])}"),
+        *([("Remote", remote)] if remote else []),
         ("Config", f"[dim]{escape(str(cfg.path))}[/dim]"),
         ("Index", f"[dim]{escape(str(cfg.db_path))}[/dim]"),
     ):
@@ -52,8 +55,38 @@ def _freshness(root: Path, indexed: str) -> str:
     if not root.exists():
         return "[yellow]but the folder is gone[/yellow]"
     if fingerprint(root) == indexed:
-        return "[green]up to date[/green]"
+        return "[green]up to date with the files on disk[/green]"
     return "[yellow]and files have changed since; the next question will refresh it[/yellow]"
+
+
+def _remote_line(cfg: Config) -> str | None:
+    if cfg.get_content_source() == "xsoar":
+        downloaded_at = cfg.get_downloaded_at()
+        if downloaded_at is None:
+            return None
+        return f"downloaded {_ago(downloaded_at)}; [cyan]charlie index --pull[/cyan] downloads it again"
+    with err.status("Checking the remote…"):
+        remote = check_remote(cfg)
+    if remote is None:
+        return None
+    pull = "charlie index --pull" if cfg.get_content_source() == "git" else "git pull"
+    return _describe_remote(remote, pull)
+
+
+def _describe_remote(remote: RemoteStatus, pull: str) -> str:
+    ref = escape(remote.ref)
+    if remote.state is RemoteState.CURRENT:
+        return f"[green]up to date with {ref}[/green]"
+    if remote.state is RemoteState.UNREACHABLE:
+        return f"[yellow]could not check {ref}[/yellow] [dim](offline, or git needs you to sign in)[/dim]"
+    if remote.state is RemoteState.BRANCH_GONE:
+        return f"[yellow]{ref} no longer exists on the remote[/yellow]"
+    if remote.state is RemoteState.UNTRACKED:
+        return "[dim]not checked, because the current branch does not track a remote one[/dim]"
+    if remote.commits is None:
+        return f"[yellow]{ref} has new commits[/yellow]; run [cyan]{pull}[/cyan]"
+    noun = "commit" if remote.commits == 1 else "commits"
+    return f"[yellow]{remote.commits:,} {noun} behind {ref}[/yellow]; run [cyan]{pull}[/cyan]"
 
 
 def _ago(timestamp: float) -> str:

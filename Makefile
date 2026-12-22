@@ -42,5 +42,6 @@ demos: ## Re-record the README GIFs with VHS (needs vhs, ttyd, ffmpeg and conten
 	@for tape in docs/tapes/*.tape; do \
 		[ "$$(basename $$tape)" = "settings.tape" ] && continue; \
 		rm -rf /tmp/charlie-demo; \
+		if [ "$$(basename $$tape)" = "status.tape" ]; then uv run docs/tapes/status-setup.sh || exit 1; fi; \
 		echo "🎬 $$tape"; uv run vhs $$tape > /dev/null || exit 1; \
 	done

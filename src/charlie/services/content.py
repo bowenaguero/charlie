@@ -4,6 +4,7 @@ import logging
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 from ..core.config import Config
@@ -37,7 +38,7 @@ def use_git(cfg: Config, url: str) -> IndexStats:
 
 
 def use_xsoar(cfg: Config, insecure: bool) -> IndexStats:
-    _download(cfg.managed_path, insecure)
+    _download(cfg, cfg.managed_path, insecure)
     stats = _index(cfg.managed_path, cfg.db_path)
     cfg.set_content_source("xsoar")
     cfg.set_insecure(insecure)
@@ -48,7 +49,7 @@ def refresh(cfg: Config, pull: bool) -> IndexStats:
     source = cfg.get_content_source()
     if pull:
         if source == "xsoar":
-            _download(cfg.repo_local_path, cfg.get_insecure())
+            _download(cfg, cfg.repo_local_path, cfg.get_insecure())
         elif (cfg.repo_local_path / ".git").exists():
             _git_pull(cfg.repo_local_path)
         else:
@@ -64,12 +65,13 @@ def _index(root: Path, db_path: Path) -> IndexStats:
         raise ContentError(f"no XSOAR content found in {root}") from exc  # noqa: TRY003
 
 
-def _download(content_root: Path, insecure: bool) -> None:
+def _download(cfg: Config, content_root: Path, insecure: bool) -> None:
     with err.status("Downloading custom content from XSOAR. This can take a few minutes…"):
         try:
             download_xsoar_content(content_root, insecure=insecure)
         except RuntimeError as exc:
             raise ContentError(str(exc)) from exc
+    cfg.set_downloaded_at(time.time())
 
 
 def _origin_url(clone: Path) -> str | None:
