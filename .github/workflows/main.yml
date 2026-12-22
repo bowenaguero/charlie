@@ -25,6 +25,19 @@ jobs:
       - name: Run checks
         run: make check
 
+  # Mac disks usually ignore case in file names, which Linux ones do not.
+  tests-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up the environment
+        uses: ./.github/actions/setup-python-env
+
+      - name: Run tests
+        run: uv run python -m pytest tests -rs
+
   tests-and-type-check:
     runs-on: ubuntu-latest
     strategy:
