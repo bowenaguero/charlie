@@ -1,9 +1,9 @@
-<h1 align="center">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
     <img src="docs/images/banner-light.png" alt="Charlie: see what depends on what in your Cortex XSOAR content" width="100%">
   </picture>
-</h1>
+</p>
 
 You are about to rename a field. Which playbooks read it? Which layouts show it? Charlie reads your whole content repo, connects the references, and answers in your terminal.
 
@@ -16,16 +16,18 @@ You are about to rename a field. Which playbooks read it? Which layouts show it?
 You need Python 3.10 or newer.
 
 ```bash
-pip install charlie-xsoar           # or: uv tool install charlie-xsoar
-charlie index ~/src/content         # a content repo, a Packs/ folder or a demisto-sdk download
-charlie impact "Email Subject"      # what breaks if I change this?
+pip install charlie-xsoar        # or: uv tool install charlie-xsoar
+charlie index ~/src/content      # the folder that holds your content
+charlie impact "Email Subject"   # what breaks if I change this?
 ```
+
+`index` takes a content repo, a `Packs/` folder or a `demisto-sdk` download.
 
 No local copy of your content? `charlie setup` fetches it for you:
 
 ```bash
 charlie setup https://github.com/acme/content.git   # clone a repo
-charlie setup xsoar                                 # download custom content from a live server
+charlie setup xsoar                                 # download from a live server
 ```
 
 <details>
@@ -94,11 +96,11 @@ uv tool install charlie-xsoar
 ### What breaks if I change this?
 
 ```bash
-charlie impact emailsubject             # everything that depends on it, through any number of hops
-charlie impact emailsubject --depth 1   # only what refers to it directly
+charlie impact emailsubject             # everything that depends on it
+charlie impact emailsubject --depth 1   # only direct references
 ```
 
-You get a summary first, then how each component is reached, as in the recording at the top.
+You get a summary first, then how each component is reached, through any number of steps. The recording at the top shows one.
 
 ### What does this rely on?
 
@@ -120,7 +122,7 @@ The same view in the other direction: from a component down to everything it nee
 
 ```bash
 charlie show "Email Subject"
-charlie show "Email Subject" --locations   # with the task or key where each reference is
+charlie show "Email Subject" --locations   # and the task or key of each reference
 ```
 
 Its id, pack and file, and the direct links in both directions.
@@ -137,7 +139,7 @@ Its id, pack and file, and the direct links in both directions.
 
 ```bash
 charlie diff main                                        # your working tree against main
-charlie diff origin/main HEAD                            # two revisions, compared like a pull request
+charlie diff origin/main HEAD                            # compared like a pull request
 charlie diff origin/main --output markdown > impact.md   # a table to paste into a PR
 ```
 
@@ -204,7 +206,13 @@ charlie index --pull     # get the latest content, then index it
 charlie index            # rebuild the index now
 ```
 
+<details>
+<summary><b>Watch: charlie status</b></summary>
+<br>
+
 ![charlie status shows a clone behind its remote, then up to date after a pull](docs/images/status.gif)
+
+</details>
 
 How Charlie treats your files depends on who made the copy:
 
