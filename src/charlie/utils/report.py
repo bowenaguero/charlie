@@ -52,7 +52,7 @@ def summarize(start: Target, reaches: list[Reach], upstream: bool) -> list[str]:
 
     counts = Counter(r.target.type for r in reaches)
     direct = sum(1 for r in reaches if r.depth == 1)
-    breakdown = ", ".join(f"{n} {_plural(t, n)}" for t, n in counts.most_common())
+    breakdown = ", ".join(f"{n} {plural(t, n)}" for t, n in counts.most_common())
     lead = "depend on" if upstream else "are used by"
     lines = [
         f"[bold]{len(reaches)}[/bold] components {lead} {label(start)} ({direct} directly): {breakdown}.",
@@ -60,7 +60,7 @@ def summarize(start: Target, reaches: list[Reach], upstream: bool) -> list[str]:
     for entry_type in _ENTRY_POINTS:
         names = sorted(r.target.name for r in reaches if r.target.type == entry_type)
         if names:
-            lines.append(f"Reaches {len(names)} {_plural(entry_type, len(names))}: {_name_list(names)}.")
+            lines.append(f"Reaches {len(names)} {plural(entry_type, len(names))}: {name_list(names)}.")
     return lines
 
 
@@ -88,12 +88,11 @@ def _grow(branch: Tree, children: dict[str | None, list[Reach]], parent_key: str
 
 def walk_json(start: Target, reaches: list[Reach], upstream: bool) -> str:
     payload: dict[str, Any] = {
-        "target": _target_json(start),
+        "target": target_json(start),
         "direction": "dependents" if upstream else "dependencies",
         "counts": {t.value: n for t, n in Counter(r.target.type for r in reaches).most_common()},
         "results": [
-            {**_target_json(r.target), "depth": r.depth, "via": r.via_key, "relation": r.relation.value}
-            for r in reaches
+            {**target_json(r.target), "depth": r.depth, "via": r.via_key, "relation": r.relation.value} for r in reaches
         ],
     }
     return json.dumps(payload, indent=2)
@@ -142,7 +141,7 @@ def _render_links(console: Console, title: str, links: list[Link]) -> None:
 def details_json(details: NodeDetails) -> str:
     def link_json(link: Link) -> dict[str, Any]:
         return {
-            **_target_json(link.other),
+            **target_json(link.other),
             "relation": link.relation.value,
             "location": link.location,
             "builtin": link.builtin,
@@ -150,7 +149,7 @@ def details_json(details: NodeDetails) -> str:
 
     return json.dumps(
         {
-            **_target_json(details.target),
+            **target_json(details.target),
             "pack": details.pack,
             "file": str(details.file_path) if details.file_path else None,
             "aliases": details.aliases,
@@ -161,7 +160,7 @@ def details_json(details: NodeDetails) -> str:
     )
 
 
-def _target_json(target: Target) -> dict[str, Any]:
+def target_json(target: Target) -> dict[str, Any]:
     return {"key": target.key, "name": target.name, "type": target.type.value, "id": target.xsoar_id or None}
 
 
@@ -169,11 +168,11 @@ def _relation_text(relation: Relation) -> str:
     return relation.value.replace("_", " ")
 
 
-def _plural(component_type: ComponentType, count: int) -> str:
+def plural(component_type: ComponentType, count: int) -> str:
     plural = _PLURALS.get(component_type, component_type.value)
     return plural if count != 1 else plural.removesuffix("s")
 
 
-def _name_list(names: list[str]) -> str:
+def name_list(names: list[str]) -> str:
     shown = ", ".join(escape(n) for n in names[:_MAX_NAMED])
     return f"{shown} and {len(names) - _MAX_NAMED} more" if len(names) > _MAX_NAMED else shown

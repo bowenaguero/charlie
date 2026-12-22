@@ -74,6 +74,33 @@ When a name is ambiguous Charlie prints the exact command for each match, and wh
 
 ![name lookup](docs/images/names.gif)
 
+### Review a change
+
+`diff` reads what changed in git, maps each file to the component it defines (a script's `.py` counts as the script), and reports everything that depends on each one. With one revision it compares against your working tree; with two it compares them the way a pull request does.
+
+```bash
+charlie diff main                       # your working tree against main
+charlie diff origin/main HEAD           # two revisions, from their merge base
+charlie diff origin/main --output markdown > impact.md   # a table to paste into a PR
+```
+
+![charlie diff](docs/images/diff.gif)
+
+`diff` uses the current index, so run `charlie reindex` after checking out new changes. It warns you when changed files are newer than the index.
+
+### Find broken references
+
+`check` lists references to content that is neither in the repo nor a platform built-in, grouped by what is missing and who uses it. It also lists playbooks, scripts and lists that nothing in the repo calls. Those can still run by hand or from a job, so treat them as leads.
+
+```bash
+charlie check                     # the whole repo
+charlie check --pack Phishing     # only components in one pack (repeatable)
+charlie check --strict            # exit 1 when anything is missing, for CI
+charlie check --json
+```
+
+![charlie check](docs/images/check.gif)
+
 ### Reference-level detail
 
 `scan` lists every direct reference with its file location, and can export a graph:
