@@ -20,7 +20,7 @@ _SOURCES = {"local": "a folder you chose", "git": "a git repo Charlie cloned", "
 def status() -> None:
     """What is indexed, where it came from, and whether it is up to date."""
     cfg = Config()
-    require_index(cfg.db_path)
+    require_index(cfg.db_path, refresh=False)
     meta = read_meta(cfg.db_path)
     counts = count_by_type(cfg.db_path)
     root = Path(meta["root"])
@@ -53,7 +53,7 @@ def _freshness(root: Path, indexed: str) -> str:
         return "[yellow]but the folder is gone[/yellow]"
     if fingerprint(root) == indexed:
         return "[green]up to date[/green]"
-    return "[yellow]and files have changed since; run charlie index[/yellow]"
+    return "[yellow]and files have changed since; the next question will refresh it[/yellow]"
 
 
 def _ago(timestamp: float) -> str:

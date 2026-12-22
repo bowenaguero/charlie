@@ -54,7 +54,7 @@ def test_every_query_explains_a_missing_index(no_index, args):
 
 
 def test_errors_go_to_stderr_only():
-    result = _invoke("impact", "ParseEmailFile", "--json")
+    result = _invoke("impact", "ParseEmailFile")
     assert result.exit_code == 1
     assert result.stdout == ""
     assert "ParseEmailFiles" in result.stderr

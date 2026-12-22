@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import json
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass, field
-from typing import Any
 
 from rich.console import Console
 from rich.markup import escape
@@ -192,18 +190,6 @@ def _branch_label(branch: _Branch, upstream: bool) -> str:
     return f"{name} [dim]·[/dim] {relation}" if upstream else f"{relation} [dim]·[/dim] {name}"
 
 
-def walk_json(start: Target, reaches: list[Reach], upstream: bool) -> str:
-    payload: dict[str, Any] = {
-        "target": target_json(start),
-        "direction": "dependents" if upstream else "dependencies",
-        "counts": {t.value: n for t, n in Counter(r.target.type for r in reaches).most_common()},
-        "results": [
-            {**target_json(r.target), "depth": r.depth, "via": r.via_key, "relation": r.relation.value} for r in reaches
-        ],
-    }
-    return json.dumps(payload, indent=2)
-
-
 def render_details(console: Console, details: NodeDetails, locations: bool = False, full: bool = True) -> None:
     target = details.target
     console.print(label(target))
@@ -270,32 +256,6 @@ def _link_label(links: list[Link], with_type: bool) -> str:
     if first.other.key:
         return name
     return f"{name} [dim]({'built-in' if first.builtin else 'not in this repo'})[/dim]"
-
-
-def details_json(details: NodeDetails) -> str:
-    def link_json(link: Link) -> dict[str, Any]:
-        return {
-            **target_json(link.other),
-            "relation": link.relation.value,
-            "location": link.location,
-            "builtin": link.builtin,
-        }
-
-    return json.dumps(
-        {
-            **target_json(details.target),
-            "pack": details.pack,
-            "file": str(details.file_path) if details.file_path else None,
-            "aliases": details.aliases,
-            "used_by": [link_json(link) for link in details.incoming],
-            "uses": [link_json(link) for link in details.outgoing],
-        },
-        indent=2,
-    )
-
-
-def target_json(target: Target) -> dict[str, Any]:
-    return {"key": target.key, "name": target.name, "type": target.type.value, "id": target.xsoar_id or None}
 
 
 def relation_text(relation: Relation) -> str:

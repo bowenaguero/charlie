@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import sys
+from pathlib import Path
 
 import typer
 
@@ -12,8 +14,9 @@ from .commands.index import index, reindex
 from .commands.pack import pack
 from .commands.search import search
 from .commands.setup import setup
+from .commands.skill import skill
 from .commands.status import status
-from .core.config import Config
+from .core.config import Config, override_root
 from .services.updater import UpdateChecker
 from .utils.console import err, out
 
@@ -21,6 +24,8 @@ _ASK = "Ask about a component"
 _REVIEW = "Review and clean up"
 _BROWSE = "Look around"
 _CONTENT = "Set up and refresh"
+# These choose the content themselves, so a root to answer from makes no sense for them.
+_ROOTLESS_COMMANDS = ("setup", "index")
 
 app = typer.Typer(
     help="See what depends on what in your Cortex XSOAR content.",
@@ -39,6 +44,14 @@ def _version_callback(value: bool) -> None:
 def _main(
     ctx: typer.Context,
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Print debug logs to stderr."),
+    root: Path | None = typer.Option(
+        None,
+        "--root",
+        envvar="CHARLIE_ROOT",
+        exists=True,
+        file_okay=False,
+        help="Answer from the content repo containing this folder instead of the configured one. Needs no setup.",
+    ),
     version: bool | None = typer.Option(
         None,
         "--version",
@@ -50,10 +63,23 @@ def _main(
 ) -> None:
     if verbose:
         logging.basicConfig(level=logging.DEBUG, format="%(levelname)s %(name)s: %(message)s")
+    _apply_root(ctx, root)
     if ctx.invoked_subcommand is None:
         _welcome(ctx)
         return
-    UpdateChecker(Config(), err).notify_if_update_available()
+    # Scripts and agents cannot act on the notice, and the check can stall them when offline.
+    if sys.stdout.isatty():
+        UpdateChecker(Config(), err).notify_if_update_available()
+
+
+def _apply_root(ctx: typer.Context, root: Path | None) -> None:
+    if root is not None and ctx.invoked_subcommand in _ROOTLESS_COMMANDS:
+        source = ctx.get_parameter_source("root")
+        if source is not None and source.name == "COMMANDLINE":
+            message = f"cannot be used with '{ctx.invoked_subcommand}'"
+            raise typer.BadParameter(message, param_hint="--root")
+        root = None
+    override_root(root)
 
 
 def _welcome(ctx: typer.Context) -> None:
@@ -77,4 +103,5 @@ app.command(rich_help_panel=_BROWSE)(pack)
 app.command(rich_help_panel=_BROWSE)(status)
 app.command(rich_help_panel=_CONTENT)(setup)
 app.command(rich_help_panel=_CONTENT)(index)
+app.command(rich_help_panel=_CONTENT)(skill)
 app.command(hidden=True)(reindex)

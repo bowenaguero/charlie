@@ -8,10 +8,11 @@ from rich.table import Table
 
 from ..core.config import Config
 from ..core.vocabulary import type_name
-from ..graph.store import search_names
+from ..graph.store import file_paths, search_names
 from ..utils.console import fail, out
+from ..utils.payloads import search_json
 from ..utils.report import type_style
-from .options import TypeOpt, complete_pack
+from .options import JsonLimitOpt, TypeOpt, complete_pack
 from .targeting import display_name, distinct_names, require_index, resolve_pack
 
 _TERMINAL_LIMIT = 30
@@ -24,16 +25,21 @@ def search(
         str | None, typer.Option("--pack", "-p", help="Only this content pack", autocompletion=complete_pack)
     ] = None,
     full: Annotated[bool, typer.Option("--full", "-f", help="Print every match, not just the first 30")] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Print machine-readable JSON")] = False,
+    limit: JsonLimitOpt = 0,
 ) -> None:
     """Find components by part of their name, type or pack.
 
     Example: charlie search email --type field --pack Phishing
     """
     cfg = Config()
-    require_index(cfg.db_path)
+    index = require_index(cfg.db_path, as_json)
     if pack is not None:
-        pack = resolve_pack(pack, cfg.db_path)
+        pack = resolve_pack(pack, cfg.db_path, as_json)
     hits = search_names(cfg.db_path, query, component_type, pack)
+    if as_json:
+        print(search_json(hits, index, file_paths(cfg.db_path), limit))
+        return
     if not hits:
         fail("no components match.", "Try fewer words, or drop --type or --pack.")
 

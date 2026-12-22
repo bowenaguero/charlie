@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..core.models import ComponentType
-from ..graph.store import Target, all_names, find_targets
+from ..graph.store import Target, all_names, find_by_key, find_targets
 
 
 @dataclass
@@ -20,6 +20,9 @@ def resolve(db_path: Path, query: str, component_type: ComponentType | None = No
         matches = find_targets(db_path, query, component_type, folded=folded)
         if matches:
             return Resolution(matches=matches)
+    by_key = find_by_key(db_path, query)
+    if by_key:
+        return Resolution(matches=[by_key])
     return Resolution(suggestions=_suggest(all_names(db_path, component_type), query))
 
 
