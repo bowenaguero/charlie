@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import typer
+from rich.markup import escape
 
 from . import __version__
 from .commands.check import check
@@ -17,6 +18,7 @@ from .commands.setup import setup
 from .commands.skill import skill
 from .commands.status import status
 from .core.config import Config, override_root
+from .services.remote import new_commits_on
 from .services.updater import UpdateChecker
 from .utils.console import err, out
 
@@ -26,6 +28,7 @@ _BROWSE = "Look around"
 _CONTENT = "Set up and refresh"
 # These choose the content themselves, so a root to answer from makes no sense for them.
 _ROOTLESS_COMMANDS = ("setup", "index")
+_CONTENT_COMMANDS = ("impact", "uses", "show", "diff", "check", "search", "pack")
 
 app = typer.Typer(
     help="See what depends on what in your Cortex XSOAR content.",
@@ -68,8 +71,20 @@ def _main(
         _welcome(ctx)
         return
     # Scripts and agents cannot act on the notice, and the check can stall them when offline.
-    if sys.stdout.isatty():
+    if _is_terminal():
         UpdateChecker(Config(), err).notify_if_update_available()
+        if ctx.invoked_subcommand in _CONTENT_COMMANDS:
+            _notify_if_content_is_behind()
+
+
+def _is_terminal() -> bool:
+    return sys.stdout.isatty()
+
+
+def _notify_if_content_is_behind() -> None:
+    ref = new_commits_on(Config())
+    if ref:
+        err.print(f"[dim]{escape(ref)} has new commits. Run [cyan]charlie index --pull[/cyan] to get them.[/dim]\n")
 
 
 def _apply_root(ctx: typer.Context, root: Path | None) -> None:

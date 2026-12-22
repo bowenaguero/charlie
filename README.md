@@ -132,7 +132,12 @@ Charlie notices when content files have changed and re-indexes before answering,
 ```bash
 charlie index            # rebuild now
 charlie index --pull     # git pull, or download from XSOAR again, then rebuild
+charlie status           # how far behind the remote you are, among other things
 ```
+
+![charlie status](docs/images/status.gif)
+
+Charlie never pulls on its own. If it cloned the repo for you, it asks the remote once a day whether there are new commits and tells you when there are. In a folder you manage yourself, only `charlie status` contacts the remote, and it does not fetch or change anything there.
 
 ## How it works
 

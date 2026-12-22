@@ -1,14 +1,18 @@
 import json
 import subprocess
+import time
+from pathlib import Path
 
 import pytest
 from content_fixture import build_content_repo
+from git_repo import commit_all
 from typer.testing import CliRunner
 
 from charlie.charlie import app
 from charlie.commands.options import complete_name, complete_type
 from charlie.core import config as config_module
 from charlie.core.config import Config
+from charlie.services.remote import RemoteState, RemoteStatus
 
 runner = CliRunner()
 
@@ -126,6 +130,55 @@ def test_status(content_repo):
     assert "up to date" in out
     (content_repo / "Phishing" / "Playbooks" / "new.yml").write_text("id: new")
     assert "changed since" in _invoke("status").stdout
+
+
+@pytest.mark.parametrize(
+    ("remote", "expected"),
+    [
+        (RemoteStatus(RemoteState.CURRENT, "origin/main"), "up to date with origin/main"),
+        (RemoteStatus(RemoteState.BEHIND, "origin/main", 1), "1 commit behind origin/main; run charlie index --pull"),
+        (RemoteStatus(RemoteState.BEHIND, "origin/main"), "origin/main has new commits; run charlie index --pull"),
+        (RemoteStatus(RemoteState.UNREACHABLE, "origin/main"), "could not check origin/main"),
+        (RemoteStatus(RemoteState.BRANCH_GONE, "origin/main"), "origin/main no longer exists"),
+        (RemoteStatus(RemoteState.UNTRACKED), "does not track"),
+    ],
+)
+def test_status_describes_the_remote(monkeypatch, remote, expected):
+    monkeypatch.setattr("charlie.commands.status.check_remote", lambda cfg: remote)
+    assert expected in _invoke("status").stdout
+
+
+def test_status_suggests_plain_git_for_a_folder_of_your_own(monkeypatch, content_repo):
+    Config().set_local_path(content_repo)
+    monkeypatch.setattr(
+        "charlie.commands.status.check_remote", lambda cfg: RemoteStatus(RemoteState.BEHIND, "origin/main")
+    )
+    assert "run git pull" in _invoke("status").stdout
+
+
+def test_status_shows_the_age_of_an_xsoar_download():
+    Config().set_content_source("xsoar")
+    assert "Remote" not in _invoke("status").stdout
+    Config().set_downloaded_at(time.time() - 3 * 86_400)
+    assert "downloaded 3 days ago" in _invoke("status").stdout
+
+
+def test_setup_from_git_then_status_and_pull(no_index, git_origin):
+    assert _invoke("setup", git_origin).exit_code == 0
+    origin = Path(git_origin.removeprefix("file://"))
+    (origin / "Packs" / "new.yml").write_text("id: new")
+    commit_all(origin, "new")
+    assert "1 commit behind" in _invoke("status").stdout
+    assert _invoke("index", "--pull").exit_code == 0
+    assert "up to date with origin/" in _invoke("status").stdout
+
+
+def test_notice_is_for_terminals_and_content_commands(monkeypatch):
+    monkeypatch.setattr("charlie.charlie.new_commits_on", lambda cfg: "origin/main")
+    assert "new commits" not in _invoke("search").stderr
+    monkeypatch.setattr("charlie.charlie._is_terminal", lambda: True)
+    assert "origin/main has new commits" in _invoke("search").stderr
+    assert "new commits. Run" not in _invoke("status").stderr
 
 
 def test_status_hides_credentials_in_the_repo_url():
