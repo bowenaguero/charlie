@@ -138,9 +138,11 @@ Its id, pack and file, and the direct links in both directions.
 ### What does my branch affect?
 
 ```bash
-charlie diff main                                        # your working tree against main
-charlie diff origin/main HEAD                            # compared like a pull request
-charlie diff origin/main --output markdown > impact.md   # a table to paste into a PR
+charlie diff main               # your working tree against main
+charlie diff origin/main HEAD   # compared like a pull request
+
+# a table to paste into a PR
+charlie diff origin/main --output markdown > impact.md
 ```
 
 Charlie maps each changed file to the component it defines, then reports everything that depends on it. A script's `.py` file counts as the script.
