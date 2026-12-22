@@ -62,7 +62,8 @@ def build_index(root: Path, db_path: Path) -> IndexStats:
         raise EmptyContentError(str(root))
 
     # Build into a sibling file so a failed run never leaves a half-written index behind.
-    staging = db_path.with_suffix(".building")
+    # The process id keeps parallel charlie runs from writing to the same file.
+    staging = db_path.with_suffix(f".{os.getpid()}.building")
     db_path.parent.mkdir(parents=True, exist_ok=True)
     meta = {
         "fingerprint": content_fingerprint,
@@ -71,8 +72,11 @@ def build_index(root: Path, db_path: Path) -> IndexStats:
         "files": str(files),
         "unreadable": "\n".join(str(p) for p in unreadable),
     }
-    written = write_graph(staging, nodes, edges, root, meta)
-    staging.replace(db_path)
+    try:
+        written = write_graph(staging, nodes, edges, root, meta)
+        staging.replace(db_path)
+    finally:
+        staging.unlink(missing_ok=True)
 
     stats = IndexStats(
         files_indexed=files,

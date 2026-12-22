@@ -79,6 +79,15 @@ def missing_refs(db_path: Path, packs: tuple[str, ...] = ()) -> list[MissingRef]
     return sorted(grouped.values(), key=lambda m: (-len(m.referrers), m.type.value, m.name.casefold()))
 
 
+def missing_refs_from(db_path: Path, sources: set[str]) -> list[MissingRef]:
+    found = []
+    for ref in missing_refs(db_path):
+        referrers = [r for r in ref.referrers if r.source.key in sources]
+        if referrers:
+            found.append(MissingRef(ref.name, ref.type, referrers))
+    return found
+
+
 def unreferenced(
     db_path: Path,
     packs: tuple[str, ...] = (),

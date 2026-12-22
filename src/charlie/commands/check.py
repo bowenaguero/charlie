@@ -6,8 +6,10 @@ import typer
 
 from ..core.config import Config
 from ..graph.health import check_health
-from ..utils.check_report import check_json, render_check
+from ..graph.store import file_paths
+from ..utils.check_report import render_check
 from ..utils.console import out
+from ..utils.payloads import check_json
 from .options import complete_pack
 from .targeting import require_index, resolve_pack
 
@@ -34,11 +36,11 @@ def check(
     Example: charlie check --pack Phishing --strict
     """
     cfg = Config()
-    require_index(cfg.db_path)
-    scope = [resolve_pack(p, cfg.db_path) for p in packs or ()]
+    index = require_index(cfg.db_path, as_json)
+    scope = [resolve_pack(p, cfg.db_path, as_json) for p in packs or ()]
     report = check_health(cfg.db_path, scope)
     if as_json:
-        print(check_json(report))
+        print(check_json(report, index, file_paths(cfg.db_path), limit or 0))
     else:
         if full or (limit is None and not out.is_terminal):
             limit = 0

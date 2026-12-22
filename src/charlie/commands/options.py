@@ -66,3 +66,6 @@ TypeOpt = Annotated[
         help="Only consider this type: playbook, script, command, integration, field, layout, incident-type…",
     ),
 ]
+JsonLimitOpt = Annotated[
+    int, typer.Option("--limit", min=0, help="With --json, list at most this many components (0 for all)")
+]

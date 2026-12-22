@@ -252,6 +252,16 @@ def find_targets(db_path: Path, query: str, component_type: ComponentType | None
     return [Target(r["target_ref"], ComponentType(r["target_type"])) for r in rows]
 
 
+def find_by_key(db_path: Path, key: str) -> Target | None:
+    with connect(db_path) as conn:
+        return _targets_by_key(conn, [key]).get(key)
+
+
+def file_paths(db_path: Path) -> dict[str, Path]:
+    with connect(db_path) as conn:
+        return {r["key"]: Path(r["file_path"]) for r in conn.execute("SELECT key, file_path FROM nodes")}
+
+
 @dataclass(frozen=True)
 class SearchHit:
     target: Target
@@ -465,6 +475,23 @@ def walk(
         targets = _targets_by_key(conn, list(found))
     reaches = [Reach(targets[k], d, via, rel) for k, (d, via, rel) in found.items() if k in targets]
     return sorted(reaches, key=lambda r: (r.depth, r.target.type.value, r.target.name.casefold()))
+
+
+def walk_all(
+    db_path: Path,
+    starts: list[Target],
+    upstream: bool = True,
+    max_depth: int = 10,
+    skip: frozenset[Relation] = WEAK_RELATIONS,
+) -> list[Reach]:
+    start_keys = {s.key for s in starts}
+    closest: dict[str | None, Reach] = {}
+    for start in starts:
+        for reach in walk(db_path, start, upstream, max_depth, skip):
+            key = reach.target.key
+            if key not in start_keys and (key not in closest or reach.depth < closest[key].depth):
+                closest[key] = reach
+    return sorted(closest.values(), key=lambda r: (r.depth, r.target.type.value, r.target.name.casefold()))
 
 
 def _first_hop(conn: sqlite3.Connection, start: Target, upstream: bool, far: str, near: str) -> list[tuple]:

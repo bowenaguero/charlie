@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import json
 from collections import Counter
 from pathlib import Path
-from typing import Any
 
 from rich.console import Console
 from rich.markup import escape
@@ -12,7 +10,7 @@ from ..core.models import ComponentType
 from ..core.vocabulary import type_name
 from ..graph.store import Reach
 from ..services.changes import ChangeImpact
-from .report import label, name_list, target_json
+from .report import label, name_list
 
 
 def render_diff(console: Console, impact: ChangeImpact) -> None:
@@ -37,27 +35,6 @@ def render_diff(console: Console, impact: ChangeImpact) -> None:
             f"\n[yellow]{len(impact.stale)} changed files are newer than the index.[/yellow] "
             "Run [bold]charlie index[/bold] for up-to-date results."
         )
-
-
-def diff_json(impact: ChangeImpact) -> str:
-    payload: dict[str, Any] = {
-        "schema_version": 1,
-        "base": impact.base,
-        "head": impact.head,
-        "changed": [
-            {
-                **target_json(c.target),
-                "files": [_rel(p, impact.repo) for p in c.files],
-                "dependents": [_reach_json(r) for r in c.dependents],
-            }
-            for c in impact.components
-        ],
-        "affected": [_reach_json(r) for r in impact.affected],
-        "deleted": [_rel(p, impact.repo) for p in impact.deleted],
-        "unmatched": [_rel(p, impact.repo) for p in impact.unmatched],
-        "stale": [_rel(p, impact.repo) for p in impact.stale],
-    }
-    return json.dumps(payload, indent=2)
 
 
 def diff_markdown(impact: ChangeImpact) -> str:
@@ -107,10 +84,6 @@ def _impact_line(reaches: list[Reach]) -> str:
 def _entry_names(reaches: list[Reach]) -> str:
     names = sorted(r.target.name for r in reaches if r.target.type == ComponentType.INCIDENT_TYPE)
     return ", ".join(names) or "-"
-
-
-def _reach_json(reach: Reach) -> dict[str, Any]:
-    return {**target_json(reach.target), "depth": reach.depth, "via": reach.via_key, "relation": reach.relation.value}
 
 
 def _rel(path: Path, repo: Path) -> str:

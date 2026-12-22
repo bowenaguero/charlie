@@ -1,15 +1,13 @@
 from __future__ import annotations
 
-import json
 from collections import Counter
-from typing import Any
 
 from rich.console import Console
 from rich.markup import escape
 
 from ..core.vocabulary import type_name
 from ..graph.health import HealthReport, MissingRef
-from .report import label, target_json
+from .report import label
 
 _MAX_REFERRERS = 3
 
@@ -19,27 +17,6 @@ def render_check(console: Console, report: HealthReport, limit: int) -> None:
     console.print(_headline(report, scope))
     _render_missing(console, report, limit)
     _render_unreferenced(console, report, limit)
-
-
-def check_json(report: HealthReport) -> str:
-    payload: dict[str, Any] = {
-        "schema_version": 1,
-        "packs": list(report.packs),
-        "missing": [
-            {
-                "name": m.name,
-                "type": m.type.value,
-                "referenced_by": [
-                    {**target_json(r.source), "relation": r.relation.value, "location": r.location} for r in m.referrers
-                ],
-            }
-            for m in report.missing
-        ],
-        "unreferenced": [
-            {**target_json(u.target), "pack": u.pack, "file": str(u.file_path)} for u in report.unreferenced
-        ],
-    }
-    return json.dumps(payload, indent=2)
 
 
 def _headline(report: HealthReport, scope: str) -> str:

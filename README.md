@@ -86,8 +86,6 @@ charlie diff origin/main --output markdown > impact.md   # a table to paste into
 
 ![charlie diff](docs/images/diff.gif)
 
-`diff` uses the current index, so run `charlie reindex` after checking out new changes. It warns you when changed files are newer than the index.
-
 ### Find broken references
 
 `check` lists references to content that is neither in the repo nor a platform built-in, grouped by what is missing and who uses it. It also lists playbooks, scripts and lists that nothing in the repo calls. Those can still run by hand or from a job, so treat them as leads.
@@ -115,12 +113,24 @@ charlie search                                      # pick a component interacti
 
 ![charlie scan](docs/images/scan.gif)
 
-## Re-index
+## AI coding agents
 
-After pulling changes to your content repo manually, re-run the indexer without re-cloning. Run it once after upgrading charlie too, since the index format changes between versions.
+Charlie works with Claude Code, Codex, Cursor and other coding agents. Install the skill in your content repo and the agent will check dependencies before it changes something:
 
 ```bash
-charlie reindex
+cd ~/src/content
+charlie skill             # or: charlie skill --agents, for agents other than Claude Code
+```
+
+[docs/agents.md](docs/agents.md) covers the JSON format, error codes and the `--root` option.
+
+## Re-index
+
+Charlie notices when content files have changed and re-indexes before answering, so you rarely need to do this yourself. To force it, or to fetch the latest content first:
+
+```bash
+charlie index            # rebuild now
+charlie index --pull     # git pull, or download from XSOAR again, then rebuild
 ```
 
 ## How it works
