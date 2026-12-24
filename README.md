@@ -9,7 +9,7 @@ You are about to rename a field. Which playbooks read it? Which layouts show it?
 
 ![charlie impact lists everything that depends on the Email Subject field](docs/images/impact.gif)
 
-**[Get started](#get-started)** · **[Ask a question](#ask-a-question)** · **[Keep content fresh](#keep-content-fresh)** · **[Scripts and CI](#scripts-and-ci)** · **[AI coding agents](#ai-coding-agents)** · **[Reference](#reference)**
+**[Get started](#get-started)** · **[Ask a question](#ask-a-question)** · **[Prod and dev](#prod-and-dev)** · **[Keep content fresh](#keep-content-fresh)** · **[Scripts and CI](#scripts-and-ci)** · **[AI coding agents](#ai-coding-agents)** · **[Reference](#reference)**
 
 ## Get started
 
@@ -197,6 +197,25 @@ Which packs it needs, which packs need it, and the components behind each link.
 ![charlie pack lists the packs a pack needs and the packs that need it](docs/images/pack.gif)
 
 </details>
+
+## Prod and dev
+
+If you have more than one environment, such as a branch for prod and one for dev, give each a name and ask either of them. The names and branches are up to you.
+
+```bash
+charlie env add prod https://github.com/acme/content.git --branch master
+charlie env add dev https://github.com/acme/content.git --branch develop
+
+charlie --env dev impact "Email Subject"   # ask one of them
+charlie env use dev                        # or make it the one every command answers from
+charlie env list
+```
+
+- An environment is a branch of a git repo, or a folder on your computer. Each has its own index, and Charlie clones each repo to a folder of its own.
+- `--env` goes before the command. Setting `CHARLIE_ENV` does the same.
+- `charlie index --all --pull` gets the latest content for all of them.
+- `charlie env remove NAME` deletes Charlie's copy. A folder of your own is left alone.
+- Whatever you set up with `charlie setup` or `charlie index PATH` is the environment called `default`.
 
 ## Keep content fresh
 

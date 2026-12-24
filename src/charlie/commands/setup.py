@@ -6,12 +6,12 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
-from ..core.config import Config
+from ..core.config import DEFAULT_ENVIRONMENT, Config
 from ..services.content import ContentError, use_folder, use_git, use_xsoar
 from ..utils.console import fail, is_interactive, out
-from .index import print_stats
+from .index import print_stats, require_no_chosen_environment, switch_to_default
 
-_URL_PREFIXES = ("http://", "https://", "ssh://", "git@", "git://", "file://")
+URL_PREFIXES = ("http://", "https://", "ssh://", "git@", "git://", "file://")
 
 
 def setup(
@@ -27,14 +27,15 @@ def setup(
 
     Examples: charlie setup ~/src/content, charlie setup https://github.com/acme/content.git, charlie setup xsoar
     """
-    cfg = Config()
+    require_no_chosen_environment()
+    cfg = Config(DEFAULT_ENVIRONMENT)
     if source is None:
         source = _ask(cfg)
     source = source.strip()
     try:
         if source == "xsoar":
             stats = use_xsoar(cfg, insecure)
-        elif source.startswith(_URL_PREFIXES):
+        elif source.startswith(URL_PREFIXES):
             stats = use_git(cfg, source)
         elif Path(source).expanduser().is_dir():
             stats = use_folder(cfg, Path(source).expanduser().resolve())
@@ -45,7 +46,8 @@ def setup(
             )
     except ContentError as exc:
         fail(f"{escape(str(exc))}.", "Your previous setup, if any, still works.")
-    print_stats(stats)
+    switch_to_default()
+    print_stats(stats, cfg)
     print_next_steps()
 
 

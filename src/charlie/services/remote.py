@@ -74,7 +74,7 @@ def new_commits_on(cfg: Config) -> str | None:
     upstream = _upstream(root)
     if upstream is None:
         return None
-    cached = cfg.load().get(_CACHE_KEY, {})
+    cached = cfg.settings().get(_CACHE_KEY, {})
     tip = cached.get("tip") if cached.get("url") == cfg.get_repo_url() else None
     if tip is None or time.time() - cached.get("checked_at", 0.0) >= _CACHE_TTL_SECONDS:
         # A failed check is remembered too, or every command would stall while offline.
@@ -96,10 +96,9 @@ _FETCH = (
 
 
 def _remember(cfg: Config, tip: str) -> None:
-    data = cfg.load()
-    data[_CACHE_KEY] = {"url": cfg.get_repo_url(), "tip": tip, "checked_at": time.time()}
+    check = {"url": cfg.get_repo_url(), "tip": tip, "checked_at": time.time()}
     try:
-        cfg.save(data)
+        cfg.update_settings(**{_CACHE_KEY: check})
     except OSError as exc:
         log.debug("could not save the remote check: %s", exc)
 

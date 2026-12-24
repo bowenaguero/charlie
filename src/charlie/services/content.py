@@ -30,16 +30,15 @@ def use_folder(cfg: Config, path: Path) -> IndexStats:
     return stats
 
 
-def use_git(cfg: Config, url: str) -> IndexStats:
+def use_git(cfg: Config, url: str, branch: str | None = None) -> IndexStats:
     clone = cfg.managed_path
     if _origin_url(clone) == url:
-        _update_clone(url, clone)
+        _update_clone(url, clone, branch)
     else:
-        _git_clone(url, clone)
+        _git_clone(url, clone, branch)
     _warn_about_case_collisions(clone)
     stats = _index(clone, cfg.db_path)
-    cfg.set_repo_url(url)
-    cfg.set_content_source("git")
+    cfg.update_settings(content_source="git", repo_url=url, **({"branch": branch} if branch else {}))
     return stats
 
 
@@ -56,14 +55,23 @@ def refresh(cfg: Config, pull: bool) -> IndexStats:
     if pull:
         if source == "xsoar":
             _download(cfg, cfg.repo_local_path, cfg.get_insecure())
-        elif source == "git" and (url := _origin_url(cfg.managed_path)):
-            _update_clone(url, cfg.managed_path)
+        elif source == "git" and (url := _origin_url(cfg.managed_path) or cfg.get_repo_url()):
+            if (cfg.managed_path / ".git").exists():
+                _update_clone(url, cfg.managed_path, cfg.get_branch())
+            else:
+                _git_clone(url, cfg.managed_path, cfg.get_branch())
             _warn_about_case_collisions(cfg.managed_path)
         elif (cfg.repo_local_path / ".git").exists():
             _git_pull(cfg.repo_local_path)
         else:
             raise ContentError(f"{cfg.repo_local_path} is not a git repo, so there is nothing to pull")  # noqa: TRY003
+    if not cfg.repo_local_path.is_dir():
+        raise ContentError(f"{cfg.repo_local_path} no longer exists")  # noqa: TRY003
     return _index(cfg.repo_local_path, cfg.db_path)
+
+
+def can_pull(cfg: Config) -> bool:
+    return cfg.get_content_source() != "local" or (cfg.repo_local_path / ".git").exists()
 
 
 def _index(root: Path, db_path: Path) -> IndexStats:
@@ -93,19 +101,30 @@ def _origin_url(clone: Path) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def _git_clone(url: str, dest: Path) -> None:
+def _git_clone(url: str, dest: Path, branch: str | None = None) -> None:
     # Clone next to the old content and swap, so a mistyped URL does not cost the working copy.
     staging = dest.with_name(f"{dest.name}.cloning")
     shutil.rmtree(staging, ignore_errors=True)
-    _run_git(["clone", "--", url, str(staging)], "could not clone the repo")
+    # All branches, not only the chosen one, so that diff can compare against the others.
+    chosen = [f"--branch={branch}"] if branch else []
+    _run_git(["clone", *chosen, "--", url, str(staging)], "could not clone the repo")
+    if branch and not _tracks_a_branch(staging):
+        shutil.rmtree(staging, ignore_errors=True)
+        raise ContentError(f"'{branch}' is a tag, not a branch")  # noqa: TRY003
     shutil.rmtree(dest, ignore_errors=True)
     staging.replace(dest)
 
 
-def _update_clone(url: str, clone: Path) -> None:
+def _tracks_a_branch(clone: Path) -> bool:
+    return _git_paths(clone, "rev-parse", "--verify", "--quiet", "@{upstream}^{commit}") is not None
+
+
+def _update_clone(url: str, clone: Path, branch: str | None = None) -> None:
     """Match the remote exactly. Only for the clone Charlie made, because local changes are discarded."""
     _run_git(["-C", str(clone), "fetch", "--prune", "origin"], "could not fetch the latest changes")
-    if _git_paths(clone, "rev-parse", "--verify", "--quiet", "@{upstream}^{commit}") is None:
+    if not _tracks_a_branch(clone):
+        if branch:
+            raise ContentError(f"the branch '{branch}' no longer exists on the remote")  # noqa: TRY003
         # The branch was renamed or deleted on the remote, so start again from its default branch.
         _git_clone(url, clone)
         return

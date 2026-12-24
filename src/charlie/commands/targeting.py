@@ -10,7 +10,7 @@ from typing import NoReturn
 import typer
 from rich.markup import escape
 
-from ..core.config import Config
+from ..core.config import DEFAULT_ENVIRONMENT, Config
 from ..core.models import ComponentType
 from ..core.vocabulary import type_flag, type_name
 from ..graph.store import Target, list_packs, search_names
@@ -29,10 +29,11 @@ def require_index(db_path: Path, as_json: bool = False, refresh: bool = True) ->
     cfg = Config()
     # An index made for --root is a cache, so it can be created on demand.
     disposable = db_path.parent == cfg.root_indexes_dir
+    named = not disposable and cfg.environment != DEFAULT_ENVIRONMENT
     try:
         if disposable and not db_path.exists():
             prune_indexes(cfg.root_indexes_dir)
-        index = ensure_index(cfg.repo_local_path, db_path, _notify, build_missing=disposable, refresh=refresh)
+        index = ensure_index(cfg.repo_local_path, db_path, _notify, build_missing=disposable or named, refresh=refresh)
     except IndexUnavailableError as exc:
         if as_json:
             fail_as_json(exc.code, str(exc), exc.hint)
