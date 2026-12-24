@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.1](https://github.com/bowenaguero/charlie/compare/charlie-v0.2.0...charlie-v0.2.1) (2026-12-24)
+
+
+### Features
+
+* add named environments for git branches and folders ([#28](https://github.com/bowenaguero/charlie/issues/28)) ([87d997e](https://github.com/bowenaguero/charlie/commit/87d997e891fda9491ed82fb53c6be741c0fa9f70))
+* publish to PyPI as charlie-xsoar ([#25](https://github.com/bowenaguero/charlie/issues/25)) ([a1a831f](https://github.com/bowenaguero/charlie/commit/a1a831f8013a9cedbff9d3d84184ca1b0d98cd74))
+* say when the content repo is behind its remote ([#23](https://github.com/bowenaguero/charlie/issues/23)) ([87c91bf](https://github.com/bowenaguero/charlie/commit/87c91bf6acdad593d3630e05d30df34f1c0dc924))
+
+
+### Bug Fixes
+
+* update the managed clone even when its files look changed ([#26](https://github.com/bowenaguero/charlie/issues/26)) ([01eaa68](https://github.com/bowenaguero/charlie/commit/01eaa68185ca0d0b50d29cf11a9ed6244f9a9630))
+
+
+### Documentation
+
+* redesign the README ([#27](https://github.com/bowenaguero/charlie/issues/27)) ([3ba914c](https://github.com/bowenaguero/charlie/commit/3ba914c19eb4d46fdee3c436a265fc582b10dedb))
+
 ## [0.2.0](https://github.com/bowenaguero/charlie/compare/charlie-v0.1.6...charlie-v0.2.0) (2026-12-22)
 
 

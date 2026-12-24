@@ -1,6 +1,6 @@
 [project]
 name = "charlie-xsoar"
-version = "0.2.0"
+version = "0.2.1"
 description = "See what depends on what in your Cortex XSOAR content"
 authors = [{ name = "Bowen Aguero", email = "bowenaguero@proton.me" }]
 keywords = ["xsoar", "cortex-xsoar", "demisto", "playbooks", "soar", "cli"]
