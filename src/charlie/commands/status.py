@@ -6,13 +6,13 @@ from pathlib import Path
 
 from rich.markup import escape
 
-from ..core.config import Config
+from ..core.config import DEFAULT_ENVIRONMENT, Config
 from ..core.vocabulary import type_name
 from ..graph.loader import fingerprint
 from ..graph.store import count_by_type, read_meta
 from ..services.remote import RemoteState, RemoteStatus, check_remote
 from ..utils.console import err, out
-from .index import warn_unreadable
+from .index import index_command, warn_unreadable
 from .targeting import require_index
 
 _SOURCES = {"local": "a folder you chose", "git": "a git repo Charlie cloned", "xsoar": "downloaded from XSOAR"}
@@ -27,11 +27,13 @@ def status() -> None:
     root = Path(meta["root"])
 
     source = _SOURCES.get(cfg.get_content_source(), cfg.get_content_source())
-    url = f": {_without_credentials(cfg.get_repo_url() or '')}" if cfg.get_content_source() == "git" else ""
+    url = f": {without_credentials(cfg.get_repo_url() or '')}" if cfg.get_content_source() == "git" else ""
     remote = _remote_line(cfg)
+    named = cfg.environments not in ([], [DEFAULT_ENVIRONMENT])
     for title, value in (
+        *([("Env", f"[bold]{cfg.environment}[/bold]")] if named else []),
         ("Content", f"[bold]{escape(str(root))}[/bold] [dim]({source}{escape(url)})[/dim]"),
-        ("Indexed", f"{_ago(float(meta['indexed_at']))}, {_freshness(root, meta['fingerprint'])}"),
+        ("Indexed", f"{ago(float(meta['indexed_at']))}, {_freshness(root, meta['fingerprint'])}"),
         *([("Remote", remote)] if remote else []),
         ("Config", f"[dim]{escape(str(cfg.path))}[/dim]"),
         ("Index", f"[dim]{escape(str(cfg.db_path))}[/dim]"),
@@ -47,7 +49,7 @@ def status() -> None:
         warn_unreadable(unreadable, root)
 
 
-def _without_credentials(url: str) -> str:
+def without_credentials(url: str) -> str:
     return re.sub(r"(?<=://)[^/@]+@", "", url)
 
 
@@ -64,12 +66,12 @@ def _remote_line(cfg: Config) -> str | None:
         downloaded_at = cfg.get_downloaded_at()
         if downloaded_at is None:
             return None
-        return f"downloaded {_ago(downloaded_at)}; [cyan]charlie index --pull[/cyan] downloads it again"
+        return f"downloaded {ago(downloaded_at)}; [cyan]{index_command(cfg)} --pull[/cyan] downloads it again"
     with err.status("Checking the remote…"):
         remote = check_remote(cfg)
     if remote is None:
         return None
-    pull = "charlie index --pull" if cfg.get_content_source() == "git" else "git pull"
+    pull = f"{index_command(cfg)} --pull" if cfg.get_content_source() == "git" else "git pull"
     return _describe_remote(remote, pull)
 
 
@@ -89,7 +91,7 @@ def _describe_remote(remote: RemoteStatus, pull: str) -> str:
     return f"[yellow]{remote.commits:,} {noun} behind {ref}[/yellow]; run [cyan]{pull}[/cyan]"
 
 
-def _ago(timestamp: float) -> str:
+def ago(timestamp: float) -> str:
     seconds = max(time.time() - timestamp, 0)
     for size, unit in ((86_400, "day"), (3_600, "hour"), (60, "minute")):
         if seconds >= size:

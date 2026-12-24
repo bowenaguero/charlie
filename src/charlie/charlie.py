@@ -10,14 +10,16 @@ from rich.markup import escape
 from . import __version__
 from .commands.check import check
 from .commands.diff import diff
+from .commands.env import complete_environment, env
 from .commands.explore import impact, show, uses
-from .commands.index import index, reindex
+from .commands.index import index, index_command, reindex
 from .commands.pack import pack
 from .commands.search import search
 from .commands.setup import setup
 from .commands.skill import skill
 from .commands.status import status
-from .core.config import Config, override_root
+from .core.config import Config, override_environment, override_root
+from .services.environments import EnvironmentNameError, check_exists
 from .services.remote import new_commits_on
 from .services.updater import UpdateChecker
 from .utils.console import err, out
@@ -27,7 +29,7 @@ _REVIEW = "Review and clean up"
 _BROWSE = "Look around"
 _CONTENT = "Set up and refresh"
 # These choose the content themselves, so a root to answer from makes no sense for them.
-_ROOTLESS_COMMANDS = ("setup", "index")
+_ROOTLESS_COMMANDS = ("setup", "index", "env")
 _CONTENT_COMMANDS = ("impact", "uses", "show", "diff", "check", "search", "pack")
 
 app = typer.Typer(
@@ -55,6 +57,14 @@ def _main(
         file_okay=False,
         help="Answer from the content repo containing this folder instead of the configured one. Needs no setup.",
     ),
+    environment: str | None = typer.Option(
+        None,
+        "--env",
+        envvar="CHARLIE_ENV",
+        metavar="NAME",
+        autocompletion=complete_environment,
+        help="Answer from this environment instead of the current one. See charlie env.",
+    ),
     version: bool | None = typer.Option(
         None,
         "--version",
@@ -66,7 +76,10 @@ def _main(
 ) -> None:
     if verbose:
         logging.basicConfig(level=logging.DEBUG, format="%(levelname)s %(name)s: %(message)s")
+    if root is not None and environment and ctx.invoked_subcommand not in _ROOTLESS_COMMANDS:
+        root, environment = _choose_source(ctx, root, environment)
     _apply_root(ctx, root)
+    _apply_environment(ctx, environment)
     if ctx.invoked_subcommand is None:
         _welcome(ctx)
         return
@@ -82,15 +95,44 @@ def _is_terminal() -> bool:
 
 
 def _notify_if_content_is_behind() -> None:
-    ref = new_commits_on(Config())
+    cfg = Config()
+    ref = new_commits_on(cfg)
     if ref:
-        err.print(f"[dim]{escape(ref)} has new commits. Run [cyan]charlie index --pull[/cyan] to get them.[/dim]\n")
+        err.print(
+            f"[dim]{escape(ref)} has new commits. Run [cyan]{index_command(cfg)} --pull[/cyan] to get them.[/dim]\n"
+        )
+
+
+def _choose_source(ctx: typer.Context, root: Path, environment: str) -> tuple[Path | None, str | None]:
+    # An option typed on the command line beats a variable that was exported earlier.
+    root_typed, environment_typed = _is_typed(ctx, "root"), _is_typed(ctx, "environment")
+    if root_typed == environment_typed:
+        raise typer.BadParameter("cannot be combined with --root", param_hint="--env")  # noqa: TRY003
+    return (root, None) if root_typed else (None, environment)
+
+
+def _is_typed(ctx: typer.Context, parameter: str) -> bool:
+    source = ctx.get_parameter_source(parameter)
+    return source is not None and source.name == "COMMANDLINE"
+
+
+def _apply_environment(ctx: typer.Context, name: str | None) -> None:
+    override_environment(None)
+    if not name:
+        return
+    try:
+        check_exists(name)
+    except EnvironmentNameError as exc:
+        # CHARLIE_ENV may name an environment that is about to be added.
+        if ctx.invoked_subcommand == "env":
+            return
+        raise typer.BadParameter(str(exc), param_hint="--env") from exc
+    override_environment(name)
 
 
 def _apply_root(ctx: typer.Context, root: Path | None) -> None:
     if root is not None and ctx.invoked_subcommand in _ROOTLESS_COMMANDS:
-        source = ctx.get_parameter_source("root")
-        if source is not None and source.name == "COMMANDLINE":
+        if _is_typed(ctx, "root"):
             message = f"cannot be used with '{ctx.invoked_subcommand}'"
             raise typer.BadParameter(message, param_hint="--root")
         root = None
@@ -118,5 +160,6 @@ app.command(rich_help_panel=_BROWSE)(pack)
 app.command(rich_help_panel=_BROWSE)(status)
 app.command(rich_help_panel=_CONTENT)(setup)
 app.command(rich_help_panel=_CONTENT)(index)
+app.add_typer(env, name="env", rich_help_panel=_CONTENT, no_args_is_help=True)
 app.command(rich_help_panel=_CONTENT)(skill)
 app.command(hidden=True)(reindex)
