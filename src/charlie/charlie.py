@@ -9,6 +9,7 @@ from rich.markup import escape
 
 from . import __version__
 from .commands.check import check
+from .commands.compare import compare
 from .commands.diff import diff
 from .commands.env import complete_environment, env
 from .commands.explore import impact, show, uses
@@ -29,7 +30,7 @@ _REVIEW = "Review and clean up"
 _BROWSE = "Look around"
 _CONTENT = "Set up and refresh"
 # These choose the content themselves, so a root to answer from makes no sense for them.
-_ROOTLESS_COMMANDS = ("setup", "index", "env")
+_ROOTLESS_COMMANDS = ("setup", "index", "env", "compare")
 _CONTENT_COMMANDS = ("impact", "uses", "show", "diff", "check", "search", "pack")
 
 app = typer.Typer(
@@ -118,6 +119,10 @@ def _is_typed(ctx: typer.Context, parameter: str) -> bool:
 
 def _apply_environment(ctx: typer.Context, name: str | None) -> None:
     override_environment(None)
+    if ctx.invoked_subcommand == "compare":
+        if _is_typed(ctx, "environment"):
+            raise typer.BadParameter("compare names both environments itself", param_hint="--env")  # noqa: TRY003
+        return
     if not name:
         return
     try:
@@ -154,6 +159,7 @@ app.command(rich_help_panel=_ASK)(impact)
 app.command(rich_help_panel=_ASK)(uses)
 app.command(rich_help_panel=_ASK)(show)
 app.command(rich_help_panel=_REVIEW)(diff)
+app.command(rich_help_panel=_REVIEW)(compare)
 app.command(rich_help_panel=_REVIEW)(check)
 app.command(rich_help_panel=_BROWSE)(search)
 app.command(rich_help_panel=_BROWSE)(pack)

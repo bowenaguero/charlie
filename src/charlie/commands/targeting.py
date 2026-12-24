@@ -25,8 +25,8 @@ _MAX_LISTED = 10
 _MAX_PICKABLE = 200
 
 
-def require_index(db_path: Path, as_json: bool = False, refresh: bool = True) -> IndexInfo:
-    cfg = Config()
+def require_index(db_path: Path, as_json: bool = False, refresh: bool = True, cfg: Config | None = None) -> IndexInfo:
+    cfg = cfg or Config()
     # An index made for --root is a cache, so it can be created on demand.
     disposable = db_path.parent == cfg.root_indexes_dir
     named = not disposable and cfg.environment != DEFAULT_ENVIRONMENT

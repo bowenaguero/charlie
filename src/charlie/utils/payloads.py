@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from ..core.models import ComponentType
 from ..graph.health import HealthReport, MissingRef
 from ..graph.store import Link, NodeDetails, Reach, SearchHit, Target
 from ..services.changes import ChangeImpact
+from ..services.comparison import Comparison, OneSided
 from ..services.freshness import IndexInfo
 
 # Raise this only when a field is removed, renamed or changes meaning. Adding fields is compatible.
@@ -90,6 +92,47 @@ def diff_json(impact: ChangeImpact, index: IndexInfo, files: dict[str, Path], li
         **_summary(affected),
         "truncated": len(shown) < len(affected),
         "affected": [_reach(r, files, index.root) for r in shown],
+    })
+
+
+def comparison_json(result: Comparison, indexes: list[IndexInfo], files: list[dict[str, Path]], limit: int = 0) -> str:
+    left, right = (
+        lambda target, side=side: component(target, files[side], indexes[side].root) for side in range(len(indexes))
+    )
+    only_left, only_right = _head(result.only_left, limit), _head(result.only_right, limit)
+    different = _head(result.different, limit)
+    totals = {
+        "only_left_total": len(result.only_left),
+        "only_right_total": len(result.only_right),
+        "different_total": len(result.different),
+    }
+
+    def one_sided(item: OneSided, here: Callable, there: Callable) -> dict[str, Any]:
+        return {
+            **here(item.target),
+            "pack": item.pack,
+            "needs": [here(t) for t in item.needs],
+            "wanted_by": [there(t) for t in item.wanted_by],
+        }
+
+    return _dump({
+        "left": {"environment": result.left, "index": _index(indexes[0])},
+        "right": {"environment": result.right, "index": _index(indexes[1])},
+        **totals,
+        "truncated": len(only_left) + len(only_right) + len(different) < sum(totals.values()),
+        "only_left": [one_sided(c, left, right) for c in only_left],
+        "only_right": [one_sided(c, right, left) for c in only_right],
+        "different": [
+            {
+                "left": left(c.left),
+                "right": right(c.right),
+                "pack": c.pack,
+                "added": [left(t) for t in c.added],
+                "removed": [right(t) for t in c.removed],
+                "needs": [left(t) for t in c.needs],
+            }
+            for c in different
+        ],
     })
 
 

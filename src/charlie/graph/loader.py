@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import glob
 import hashlib
 import json
 import logging
@@ -72,6 +73,8 @@ _SKIP_DIRS = frozenset({".git", "TestPlaybooks", "ReleaseNotes", "doc_files", "d
 _CONTENT_SUFFIXES = frozenset({".yml", ".yaml", ".json"})
 _CODE_SUFFIXES = (".py", ".js", ".ps1")
 _TRACKED_SUFFIXES = (*sorted(_CONTENT_SUFFIXES), *_CODE_SUFFIXES)
+# demisto-sdk keeps the text of a list in a file such as MyList_data.txt, beside the JSON that defines it.
+_LIST_DATA = "_data."
 _MAPPER_KINDS = frozenset({"mapping-incoming", "mapping-outgoing", "mapping"})
 
 
@@ -99,12 +102,17 @@ def find_candidates(root: Path) -> list[Candidate]:
     found: list[Candidate] = []
     for entry in _walk(str(root)):
         path = Path(entry.path)
-        if path.suffix not in _CONTENT_SUFFIXES:
+        if path.suffix not in _CONTENT_SUFFIXES or _is_list_data(path):
             continue
         component_type = _type_from_path(path, root)
         if component_type is not None:
             found.append(Candidate(path, component_type, _pack_of(path, root)))
     return found
+
+
+def _is_list_data(path: Path) -> bool:
+    stem, marker, _ = path.name.rpartition(_LIST_DATA)
+    return bool(marker) and path.with_name(f"{stem}.json").exists()
 
 
 def fingerprint(root: Path) -> str:
@@ -132,7 +140,7 @@ def _walk(directory: str) -> Iterator[os.DirEntry[str]]:
             if entry.is_dir():
                 if entry.name not in _SKIP_DIRS and not entry.name.startswith(".") and not entry.is_symlink():
                     yield from _walk(entry.path)
-            elif entry.name.endswith(_TRACKED_SUFFIXES) and entry.is_file():
+            elif (entry.name.endswith(_TRACKED_SUFFIXES) or _LIST_DATA in entry.name) and entry.is_file():
                 yield entry
 
 
@@ -175,6 +183,8 @@ def _refine_type(component_type: ComponentType, data: dict[str, Any]) -> Compone
 
 
 def _code_for(path: Path, component_type: ComponentType, data: dict[str, Any]) -> str:
+    if component_type == ComponentType.LIST:
+        return _list_data(path, data)
     if component_type not in (ComponentType.AUTOMATION, ComponentType.INTEGRATION):
         return ""
     script = data.get("script")
@@ -189,6 +199,17 @@ def _code_for(path: Path, component_type: ComponentType, data: dict[str, Any]) -
                 return sibling.read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
                 log.debug("could not read code file %s", sibling)
+    return ""
+
+
+def _list_data(path: Path, data: dict[str, Any]) -> str:
+    if data.get("data") not in (None, "", "-"):
+        return ""
+    for sibling in sorted(path.parent.glob(f"{glob.escape(path.stem)}{_LIST_DATA}*")):
+        try:
+            return sibling.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            log.debug("could not read list data %s", sibling)
     return ""
 
 

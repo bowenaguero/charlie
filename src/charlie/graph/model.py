@@ -44,6 +44,8 @@ class Node:
     file: Path
     pack: str
     aliases: frozenset[str] = field(default_factory=frozenset)
+    # Empty for the commands of an integration, which change with the integration.
+    digest: str = ""
 
 
 @dataclass(frozen=True)

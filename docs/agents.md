@@ -35,11 +35,11 @@ Charlie writes indexes to its user data folder (`~/.local/share/charlie` on Linu
 
 ## JSON output
 
-`impact`, `uses`, `show`, `check`, `diff` and `search` accept `--json` and print one line of compact JSON. `--limit N` keeps the first N entries of the long lists, nearest first for `impact`, `uses` and `diff`. Totals and counts always describe the full result.
+`impact`, `uses`, `show`, `check`, `diff`, `compare` and `search` accept `--json` and print one line of compact JSON. `--limit N` keeps the first N entries of the long lists, nearest first for `impact`, `uses` and `diff`. Totals and counts always describe the full result.
 
 `schema_version` is `1`. Fields may be added without changing it. It goes up if a field is removed, renamed or changes meaning.
 
-Every payload has `index`: `root`, `indexed_at`, `stale` (true only when the indexed folder no longer exists) and `unreadable`, the content files that could not be parsed and so are missing from the answer. Every component has:
+Every payload has `index` (`compare` has one for each side): `root`, `indexed_at`, `stale` (true only when the indexed folder no longer exists) and `unreadable`, the content files that could not be parsed and so are missing from the answer. Every component has:
 
 | Field | Meaning |
 |---|---|
@@ -53,6 +53,7 @@ Every payload has `index`: `root`, `indexed_at`, `stale` (true only when the ind
 | `show` | The component itself, plus `defined`, `pack`, `aliases`, `used_by_total`, `uses_total`, `truncated`, and `used_by` and `uses`, where each component adds `relation`, `builtin` and `locations` |
 | `check` | `packs`, `missing_total`, `unreferenced_total`, `truncated`, `missing` and `unreferenced` |
 | `diff` | `base`, `head`, `changed` (with `changed_files`, `total`, `counts` and `incident_types` each), `deleted`, `unmatched`, then `total`, `counts`, `incident_types`, `truncated` and `affected` for the change as a whole |
+| `compare` | `left` and `right` (with `environment` and `index` each), `only_left_total`, `only_right_total`, `different_total` and `truncated`. `only_left` and `only_right` list components with `pack`, `needs` (what the other side lacks for it to work there) and `wanted_by` (what refers to it on the other side). `different` entries have `left`, `right`, `pack`, `added`, `removed` and `needs` |
 | `search` | `total`, `truncated` and `results`, where each component adds `pack` |
 
 ### Errors
@@ -71,6 +72,7 @@ Failures exit with status 1 and print an error in the same format:
 | `no_content` | The folder holds no XSOAR content |
 | `index_not_writable` | The index could not be saved |
 | `unknown_pack` | `--pack` names a pack that is not in the repo |
+| `unknown_environment`, `same_environment` | `compare` needs two different environments that exist |
 | `no_name` | The command needs a component name |
 | `git_error` | `diff` could not read the git history |
 
