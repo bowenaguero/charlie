@@ -6,9 +6,10 @@ import os
 import time
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
+from .digest import content_digest
 from .extractors import extract
 from .loader import Candidate, UnreadableFileError, find_candidates, fingerprint, load_content
 from .model import Edge, Extraction, Node
@@ -116,4 +117,9 @@ def _extract_one(candidate: Candidate) -> Extraction | str | None:
         content = load_content(candidate)
     except UnreadableFileError as exc:
         return str(exc)
-    return extract(content) if content else None
+    if content is None:
+        return None
+    extraction = extract(content)
+    # The first node is the component the file defines; any others are the commands of an integration.
+    extraction.nodes[:1] = [replace(node, digest=content_digest(content)) for node in extraction.nodes[:1]]
+    return extraction

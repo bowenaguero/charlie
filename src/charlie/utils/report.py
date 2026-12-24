@@ -36,8 +36,13 @@ def type_style(component_type: ComponentType) -> str:
     return _TYPE_STYLES.get(component_type, "default")
 
 
+def shown_name(target: Target) -> str:
+    is_command = target.type == ComponentType.INTEGRATION_COMMAND
+    return target.xsoar_id if is_command and target.xsoar_id else target.name
+
+
 def label(target: Target, with_type: bool = True) -> str:
-    name = target.xsoar_id if target.type == ComponentType.INTEGRATION_COMMAND and target.xsoar_id else target.name
+    name = shown_name(target)
     style = type_style(target.type)
     kind = f" [dim]({type_name(target.type)})[/dim]" if with_type else ""
     return f"[{style}]{escape(name)}[/{style}]{kind}"

@@ -77,6 +77,7 @@ uv tool install charlie-xsoar
 | [What does this rely on?](#what-does-this-rely-on) | `charlie uses NAME` |
 | [Where is this, and what links to it?](#where-is-this-and-what-links-to-it) | `charlie show NAME` |
 | [What does my branch affect?](#what-does-my-branch-affect) | `charlie diff origin/main` |
+| [How do dev and prod differ?](#prod-and-dev) | `charlie compare dev prod` |
 | [What is broken or unused?](#what-is-broken-or-unused) | `charlie check` |
 | [What was it called again?](#what-was-it-called-again) | `charlie search WORDS` |
 | [Which packs does this pack need?](#which-packs-does-this-pack-need) | `charlie pack NAME` |
@@ -217,6 +218,20 @@ charlie env list
 - `charlie env remove NAME` deletes Charlie's copy. A folder of your own is left alone.
 - Whatever you set up with `charlie setup` or `charlie index PATH` is the environment called `default`.
 
+### How do they differ?
+
+```bash
+charlie compare dev prod                         # everything that differs
+charlie compare dev prod "Phishing - Generic"    # one component
+charlie compare dev prod --output markdown > changes.md
+```
+
+You see what exists on one side only and what is different. For each component in dev, Charlie also names what prod lacks for it to work there. If dev no longer has a component that something in dev still uses, it says so.
+
+- `--type` and `--pack` narrow the result, and `--json` prints it for scripts.
+- File layout, generated ids, version counters and the position of tasks on the canvas don't count as differences.
+- `compare` works on components. To see the changed lines, use `git diff`.
+
 ## Keep content fresh
 
 When files change on disk, Charlie re-indexes before it answers. It never pulls from the remote unless you ask:
@@ -252,7 +267,7 @@ charlie check --strict                       # exit 1 when anything is missing
 charlie impact emailsubject --json
 ```
 
-- `impact`, `uses`, `show`, `search`, `check` and `diff` take `--json`.
+- `impact`, `uses`, `show`, `search`, `check`, `diff` and `compare` take `--json`.
 - `search` prints name, type and pack, separated by tabs.
 - In a terminal, long results are shortened. `--full` shows everything.
 

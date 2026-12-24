@@ -10,7 +10,7 @@ from pathlib import Path
 from ..core.models import ComponentType
 from .model import Edge, Node, Relation
 
-SCHEMA_VERSION = "3"
+SCHEMA_VERSION = "4"
 
 _SCHEMA = """
 CREATE TABLE meta (
@@ -24,7 +24,8 @@ CREATE TABLE nodes (
     xsoar_id  TEXT NOT NULL,
     name      TEXT NOT NULL,
     file_path TEXT NOT NULL,
-    pack      TEXT NOT NULL DEFAULT ''
+    pack      TEXT NOT NULL DEFAULT '',
+    digest    TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE aliases (
@@ -122,8 +123,8 @@ def write_graph(
             [("schema_version", SCHEMA_VERSION), ("root", str(root)), *(meta or {}).items()],
         )
         conn.executemany(
-            "INSERT INTO nodes (key, type, xsoar_id, name, file_path, pack) VALUES (?, ?, ?, ?, ?, ?)",
-            [(n.key, n.type.value, n.xsoar_id, n.name, str(n.file), n.pack) for n in node_list],
+            "INSERT INTO nodes (key, type, xsoar_id, name, file_path, pack, digest) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [(n.key, n.type.value, n.xsoar_id, n.name, str(n.file), n.pack, n.digest) for n in node_list],
         )
         conn.executemany(
             "INSERT OR IGNORE INTO aliases (alias, folded, type, node_key) VALUES (?, ?, ?, ?)",
@@ -161,6 +162,8 @@ def _merge_nodes(nodes: Iterable[Node]) -> list[Node]:
                 file=existing.file,
                 pack=existing.pack,
                 aliases=existing.aliases | node.aliases,
+                # Sorted, because files are found in no particular order.
+                digest="+".join(sorted({*existing.digest.split("+"), node.digest})),
             )
     return list(merged.values())
 
